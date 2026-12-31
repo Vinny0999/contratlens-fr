@@ -129,7 +129,7 @@ The `VITE_` values are visible to anyone who opens the site. API keys only go in
 1. Set `VITE_API_URL` to its address on Vercel, `https://` included, then redeploy: the value is fixed when the site is built.
 2. Set `CORS_ORIGINS` to the address of the site on the backend, for example `https://contratlens-fr.vercel.app`.
 
-The site is a single-page app: the host has to serve `index.html` for every address. This rule is not set up on Vercel yet, so refreshing a page such as `/documents` currently shows a 404 error there.
+The site is a single-page app: the host has to serve `index.html` for every address, or refreshing a page such as `/documents` gives a 404 error. On Vercel, [frontend/vercel.json](frontend/vercel.json) takes care of it.
 
 **Backend.** It needs a host that runs Python continuously, with a persistent disk for `data/` and about 2 GB of memory for the embedding model, so Vercel does not suit it. Start it with:
 
