@@ -82,32 +82,9 @@ This folder contains sample French contracts for testing and demonstration.
 
 ## 🚀 How to Use
 
-### Option 1: Upload as Markdown
-- Files are in `.md` format
-- Most systems can parse Markdown
-- Good for quick testing
+Upload the Word files: `contract-1.docx`, `contract-2.docx` and `contract-3.docx`.
 
-### Option 2: Convert to PDF
-If you need PDF format:
-
-**Using Pandoc (Command Line):**
-```bash
-# Install pandoc first
-brew install pandoc  # macOS
-apt install pandoc   # Ubuntu
-
-# Convert
-pandoc sample-contract-1.md -o contract-1.pdf
-```
-
-**Using Online Tools:**
-- https://markdowntopdf.com/
-- https://md2pdf.netlify.app/
-- Copy paste into https://pandoc.org/try/
-
-**Using VS Code:**
-- Install "Markdown PDF" extension
-- Right-click .md file → "Markdown PDF: Export"
+The `sample-contract-*.md` files are the same contracts in Markdown, to read them on GitHub. The app does not accept `.md` files: only PDF and DOCX.
 
 ---
 
@@ -224,7 +201,7 @@ When testing contracts:
    → System: Finds insurance requirements across contracts
 
 6. "Montrons la vérification"
-   → Click on citation → Shows exact excerpt
+   → Read the sources under the answer → They show the exact excerpt
    → Proves answer is grounded in text
 ```
 
@@ -233,10 +210,10 @@ When testing contracts:
 ## 🔧 Troubleshooting
 
 **Q: Contract won't upload**
-A: Check file format (.md or .pdf), size < 50MB, or try converting to PDF
+A: Check the file format (.docx or .pdf) and its size (50 MB at most by default)
 
 **Q: Questions return no answer**
-A: Verify document indexed, Ollama running, question is specific
+A: Verify that the document is indexed, that an LLM is configured, and that the question is specific
 
 **Q: Answers seem wrong**
 A: Check the citation - the system shows its source. Verify the source is correct
@@ -258,9 +235,8 @@ A: Make sure all documents are uploaded and indexed first
 
 ## 📞 Support
 
-- Check DEMO_GUIDE.md for detailed testing scenarios
-- See README.md for general project information
-- Review SETUP.md for installation issues
+- See the [project README](../README.md) for general information
+- See [docs/QUICKFIX.md](../docs/QUICKFIX.md) for installation issues
 
 ---
 

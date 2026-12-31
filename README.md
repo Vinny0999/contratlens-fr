@@ -1,234 +1,214 @@
 # ContratLens FR 🇫🇷
 
-A French contract analysis assistant using RAG (Retrieval Augmented Generation) with open-source LLMs. Upload contracts or tender documents, ask questions, and get grounded answers with source citations.
+A French contract analysis assistant. Upload a contract (PDF or Word), ask questions about it in French, and get answers that cite the articles they come from.
+
+**Live site:** https://contratlens-fr.vercel.app. It only hosts the interface: to use the app fully, run it on your computer (see [Quick start](#-quick-start)) or [host the backend](#-deployment).
 
 ## 🎯 Features
 
-- **Document Upload**: Support for PDF and DOCX contract documents
-- **Semantic Search**: RAG-based question answering with source citations
-- **Contract Analysis**: Structured extraction of deliverables, deadlines, risks, and requirements
-- **Grounded Answers**: Anti-hallucination design with context retrieval and citation tracking
-- **Multi-Document KB**: Search across your entire contract knowledge base
-- **Free & Local**: Uses Ollama for local LLM inference (no API costs)
+- **Questions and answers** on one contract, or on all of them at once, with the source of every answer: document, article, page and excerpt
+- **Structured analysis**: summary, contract type, scope, needs, deliverables, deadlines, risks and penalties, mandatory documents, missing information
+- **PDF and DOCX**, including tables. Scanned PDFs need text recognition (OCR) first, and password-protected ones have to be unlocked
+- **Your choice of LLM**: Google Gemini, OpenAI, Anthropic Claude, or Ollama to keep everything on your computer
+- **Works in part without an LLM**: upload and indexing run locally, without any API key
 
-## 🏗️ Architecture
+## 🏗️ How it works
 
-### Tech Stack
+| Layer | Technology |
+|-------|------------|
+| Frontend | React, Vite |
+| Backend | FastAPI (Python) |
+| LLM | Google Gemini, OpenAI, Anthropic or Ollama |
+| Embeddings | `multilingual-e5-small`, run locally with sentence-transformers |
+| Vector database | ChromaDB |
+| Documents and analyses | SQLite |
+| Text extraction | PyMuPDF, python-docx |
 
-| Layer | Technology | Why |
-|-------|-----------|-----|
-| Frontend | React + Vite | Fast, modern UI |
-| Backend | FastAPI | Async Python API server |
-| LLM Runtime | Ollama | Local open-weight models |
-| Main Model | Qwen2.5 / Mistral / Llama | Free, open-source |
-| Embeddings | sentence-transformers | Local embeddings |
-| Vector DB | ChromaDB | Simple, embedded vector store |
-| Parser | PyMuPDF, python-docx | Document text extraction |
+1. The document is uploaded, and its text extracted.
+2. The text is split into passages that follow the articles of the contract.
+3. Each passage is turned into a vector and stored in ChromaDB.
+4. For each question, the closest passages are retrieved.
+5. The LLM answers from these passages only, and the app shows them as sources.
 
-### System Flow
+More details in [docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md).
 
-1. Upload document (PDF/DOCX)
-2. Extract and clean text
-3. Chunk by clause/section
-4. Create embeddings and index
-5. Retrieve relevant chunks on questions
-6. Generate grounded answers with LLM
-7. Return answer + source citations
+## 🚀 Quick start
 
-## 🚀 Quick Start
+You need **Python 3.12 or later**, **Node.js 22.12 or later**, and an API key for one of the LLM providers (or [Ollama](https://ollama.com/download)).
 
-### Prerequisites
-
-- Python 3.10+
-- Node.js 18+
-- Ollama ([install guide](https://ollama.ai/download))
-
-### 1. Install Ollama and Pull a Model
+### 1. Get the code
 
 ```bash
-# Install Ollama (macOS)
-brew install ollama
-
-# Start Ollama service
-ollama serve
-
-# Pull a model (in another terminal)
-ollama pull qwen2.5:7b
-# OR
-ollama pull mistral:7b
+git clone https://github.com/Vinny0999/contratlens-fr.git
+cd contratlens-fr
 ```
 
-### 2. Backend Setup
+### 2. Backend
 
 ```bash
-# Create virtual environment
 cd backend
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-
-# Install dependencies
+python3 -m venv venv
+source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements.txt
-
-# Run the API server
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+cp .env.example .env            # Windows: copy .env.example .env
 ```
 
-Backend will be available at: http://localhost:8000
-API docs at: http://localhost:8000/docs
-
-### 3. Frontend Setup
+Open `backend/.env` and fill in the key of your provider ([which one?](#-choosing-an-llm)). Then check the settings and start the server:
 
 ```bash
-# Install dependencies
+python check_config.py
+uvicorn app.main:app --reload
+```
+
+The API runs on http://localhost:8000, and its documentation on http://localhost:8000/docs.
+
+### 3. Frontend
+
+In a second terminal:
+
+```bash
 cd frontend
 npm install
-
-# Start development server
 npm run dev
 ```
 
-Frontend will be available at: http://localhost:5173
+Open http://localhost:5173.
 
-## 📁 Project Structure
+### 4. Try it
 
-```
-contratlens-fr/
-├── frontend/              # React frontend
-│   ├── src/
-│   │   ├── pages/        # Page components
-│   │   ├── components/   # Reusable UI components
-│   │   ├── features/     # Feature modules
-│   │   └── lib/          # Utilities
-├── backend/              # FastAPI backend
-│   ├── app/
-│   │   ├── api/          # API endpoints
-│   │   ├── services/     # Business logic
-│   │   ├── models/       # Data models
-│   │   └── core/         # Config & utilities
-│   └── tests/            # Backend tests
-├── data/                 # Data storage
-│   ├── raw/             # Uploaded documents
-│   ├── processed/       # Processed chunks
-│   └── vectordb/        # Chroma vector database
-├── scripts/             # Utility scripts
-└── docs/                # Documentation
-```
+1. On **Télécharger**, upload `demo-documents/contract-1.docx`.
+2. On **Documents**, click **Indexer**. The first time, the embedding model is downloaded (about 470 MB).
+3. Click **Chat** and ask « Quelles sont les pénalités de retard ? », or click **Analyser**.
+
+If something does not work, see [docs/QUICKFIX.md](docs/QUICKFIX.md).
+
+## 🤖 Choosing an LLM
+
+Set `LLM_PROVIDER` in `backend/.env`, with the matching key:
+
+| `LLM_PROVIDER` | Key | Default model | Get a key |
+|----------------|-----|---------------|-----------|
+| `google` (default) | `GOOGLE_API_KEY` | `gemini-3.8-flash` | [Google AI Studio](https://aistudio.google.com/app/apikey), has a free tier |
+| `openai` | `OPENAI_API_KEY` | `gpt-5.6-terra` | [OpenAI](https://platform.openai.com/api-keys) |
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-haiku-5-5` | [Claude Console](https://platform.claude.com) |
+| `ollama` | none | `qwen2.5:7b` | Run `ollama pull qwen2.5:7b` |
+
+Providers retire old models regularly. To use another one, set `GOOGLE_MODEL`, `OPENAI_MODEL`, `ANTHROPIC_MODEL` or `OLLAMA_MODEL`: no code change is needed.
+
+### Confidentiality
+
+Documents and the search index stay on the machine that runs the backend. With Google, OpenAI or Anthropic, **the text of the contract is sent to that provider** for each question (the relevant passages) and each analysis (the whole contract). Read their terms before using confidential contracts, free tiers in particular: Google can use the content sent through its free tier to improve its products. With Ollama, nothing leaves your computer.
 
 ## 🔧 Configuration
 
-Create a `.env` file in the backend directory:
+Nothing needs to be changed in the code: every address, key and model name is a setting.
+
+**Backend**: `backend/.env`, or environment variables on a server. All the settings and their default values are in [backend/.env.example](backend/.env.example). The main ones:
+
+| Setting | Default | Purpose |
+|---------|---------|---------|
+| `LLM_PROVIDER` | `google` | See above |
+| `CORS_ORIGINS` | `http://localhost:5173,http://localhost:3000` | Frontends allowed to call the API, separated by commas |
+| `UPLOAD_DIR`, `DATABASE_PATH`, `CHROMA_PERSIST_DIRECTORY` | in `data/` | Where the data is stored |
+| `MAX_UPLOAD_SIZE_MB` | `50` | Maximum size of a document |
+| `EMBEDDING_MODEL` | `intfloat/multilingual-e5-small` | If you change it, index the documents again and adjust `MIN_RELEVANCE_SCORE` |
+
+**Frontend**: `frontend/.env.development` for `npm run dev`, `frontend/.env.production` for `npm run build`. To change a value on your computer only, put it in `frontend/.env.development.local`.
+
+| Setting | Purpose |
+|---------|---------|
+| `VITE_API_URL` | Full address of the backend, with `https://` or `http://` and without `/api/v1`. When empty, the site runs in demo mode |
+| `VITE_GITHUB_URL` | Link of the « Voir sur GitHub » button. When empty, the button is hidden |
+
+The `VITE_` values are visible to anyone who opens the site. API keys only go in the backend settings.
+
+## 🌐 Deployment
+
+**Frontend.** It is deployed on Vercel, with `frontend` as the root directory. Without a backend, the site shows « Mode démo ». Once a backend is hosted:
+
+1. Set `VITE_API_URL` to its address on Vercel, `https://` included, then redeploy: the value is fixed when the site is built.
+2. Set `CORS_ORIGINS` to the address of the site on the backend, for example `https://contratlens-fr.vercel.app`.
+
+The site is a single-page app: the host has to serve `index.html` for every address. This rule is not set up on Vercel yet, so refreshing a page such as `/documents` currently shows a 404 error there.
+
+**Backend.** It needs a host that runs Python continuously, with a persistent disk for `data/` and about 2 GB of memory for the embedding model, so Vercel does not suit it. Start it with:
 
 ```bash
-# LLM Configuration
-OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_MODEL=qwen2.5:7b
-
-# Embedding Model
-EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
-
-# Vector DB
-CHROMA_PERSIST_DIRECTORY=../data/vectordb
-
-# Upload Settings
-MAX_UPLOAD_SIZE_MB=50
-ALLOWED_EXTENSIONS=pdf,docx
-
-# RAG Settings
-CHUNK_SIZE=500
-CHUNK_OVERLAP=50
-TOP_K_RETRIEVAL=5
-MIN_RELEVANCE_SCORE=0.5
+HOST=0.0.0.0 PORT=8000 python -m app.main
 ```
 
-## 📚 API Endpoints
+It must be served over HTTPS, or browsers will block the calls from the site.
 
-### Documents
-- `POST /documents/upload` - Upload a document
-- `POST /documents/{id}/index` - Parse and index document
-- `GET /documents` - List all documents
-- `GET /documents/{id}` - Get document details
+> ⚠️ There are no user accounts yet. Anyone who can reach the backend can read every uploaded contract and use your API key. Do not put confidential documents on a public backend.
 
-### Analysis
-- `POST /analysis/{id}` - Run structured contract analysis
-- `GET /analysis/{id}` - Get analysis results
+## 📚 API
 
-### Chat
-- `POST /chat/{doc_id}` - Ask questions about a specific document
-- `POST /chat/kb` - Ask questions across all documents
-- `GET /citations/{answer_id}` - Get supporting chunks
+All the paths start with `/api/v1`.
 
-### Feedback
-- `POST /feedback` - Submit answer feedback
+| Method and path | Purpose |
+|-----------------|---------|
+| `GET /status` | LLM in use, whether it is configured, upload limits |
+| `POST /documents/upload` | Upload a document |
+| `GET /documents`, `GET /documents/{id}` | List the documents, get one |
+| `POST /documents/{id}/index` | Index a document, in the background |
+| `POST /chat/{id}` | Ask a question about a document |
+| `POST /chat/kb` | Ask a question about all the indexed documents |
+| `POST /chat/feedback` | Rate an answer (only logged for now) |
+| `POST /analysis/{id}` | Analyze a document |
+| `GET /analysis/{id}` | Get its last analysis |
 
-## 🧪 Testing
+`GET /health`, without the prefix, tells whether the server is running.
+
+## 🧪 Tests
 
 ```bash
-# Backend tests
+# Backend: no API key nor model download needed
 cd backend
-pytest
+python -m pytest
 
-# Frontend tests
+# Frontend
 cd frontend
-npm test
+npm run lint
+npm run build
 ```
 
-## 🎯 Usage Example
+`backend/test-backend.sh` checks a running backend. For another address than `http://localhost:8000`, set `BACKEND_URL`.
 
-1. **Upload a Contract**
-   - Navigate to the upload page
-   - Select a PDF or DOCX contract
-   - Wait for indexing to complete
+## 📁 Project structure
 
-2. **Ask Questions**
-   ```
-   "Quelles sont les pénalités de retard?"
-   "Quels documents obligatoires doivent être fournis?"
-   "Quelle est la date limite de livraison?"
-   ```
-
-3. **View Analysis**
-   - Click "Analyze Contract"
-   - Review structured extraction of:
-     - Deliverables
-     - Deadlines
-     - Mandatory documents
-     - Risk clauses
-     - Insurance requirements
-
-## 🔒 Anti-Hallucination Design
-
-- Answers only from retrieved context
-- Minimum relevance threshold
-- Source citations with every answer
-- Clear distinction between facts and interpretations
-- Refusal to answer unsupported questions
+```
+contratlens-fr/
+├── backend/
+│   ├── app/
+│   │   ├── api/          # Endpoints
+│   │   ├── core/         # Settings, logs, errors
+│   │   ├── models/       # Data models
+│   │   └── services/     # Parsing, search, LLM, analysis, storage
+│   ├── tests/
+│   ├── .env.example      # Every setting, with its default value
+│   └── check_config.py   # Checks the installation and the settings
+├── frontend/
+│   └── src/
+│       ├── components/
+│       ├── pages/
+│       └── utils/        # Settings, API client
+├── data/                 # Uploads, database, search index (not in git)
+├── demo-documents/       # Sample contracts
+└── docs/
+```
 
 ## 🚧 Roadmap
 
+- [ ] User accounts
+- [ ] Deleting documents
 - [ ] Multi-document comparison
-- [ ] Export analysis to PDF
-- [ ] Advanced reranking with cross-encoders
-- [ ] Custom legal ontology
-- [ ] French legal knowledge base integration
-- [ ] User authentication
-- [ ] Collaborative annotations
-
-## 📄 License
-
-MIT License - See LICENSE file for details
-
-## 📚 Documentation
-
-- **[docs/QUICKFIX.md](docs/QUICKFIX.md)** - Quick setup and troubleshooting guide
-- **[docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md)** - Detailed architecture
-- **Backend Tools:**
-  - `backend/check_config.py` - Configuration validator
-  - `backend/test-backend.sh` - Backend connectivity test
+- [ ] Export of the analysis to PDF
+- [ ] Reranking with cross-encoders
 
 ## 🤝 Contributing
 
-Contributions welcome! Please read CONTRIBUTING.md first.
+Issues and pull requests are welcome on [GitHub](https://github.com/Vinny0999/contratlens-fr).
 
-## 📧 Contact
+## 📄 License
 
-For questions or feedback, open an issue on GitHub.
+MIT

@@ -1,426 +1,67 @@
-# Project Overview - ContratLens FR
+# Architecture
 
-## What is ContratLens FR?
-
-A **French contract analysis assistant** that uses **RAG (Retrieval Augmented Generation)** with open-source LLMs to help users understand and analyze contracts. Upload contracts, ask questions, and get grounded answers with source citations.
-
-## Key Features
-
-### 1. Document Processing
-- **Upload**: PDF and DOCX support
-- **Parsing**: Intelligent text extraction with structure preservation
-- **Chunking**: Semantic chunking by sections, articles, and clauses
-- **Embedding**: Local embeddings using sentence-transformers
-- **Indexing**: Vector storage in ChromaDB
-
-### 2. Question Answering (RAG)
-- **Semantic Search**: Find relevant contract passages
-- **Grounded Answers**: LLM generates answers only from retrieved context
-- **Citations**: Every answer includes source references
-- **Multi-document**: Search across your entire contract library
-
-### 3. Structured Analysis
-- **Contract Summary**: AI-generated overview
-- **Contract Type**: Automatic classification
-- **Deliverables**: Extracted obligations and outputs
-- **Deadlines**: Identified time constraints
-- **Risks**: Penalties, liabilities, and risk clauses
-- **Requirements**: Mandatory documents and compliance needs
-
-### 4. Anti-Hallucination Design
-- Answers only from retrieved context
-- Minimum relevance threshold
-- Source citations required
-- Refusal to answer unsupported questions
-
-## Tech Stack
-
-### Backend
-- **Framework**: FastAPI (Python)
-- **LLM**: Ollama (local inference)
-- **Models**: Qwen2.5 / Mistral / Llama
-- **Embeddings**: sentence-transformers
-- **Vector DB**: ChromaDB
-- **Parsing**: PyMuPDF, python-docx
-
-### Frontend
-- **Framework**: React + Vite
-- **UI**: Custom components
-- **Icons**: Lucide React
-- **HTTP**: Axios
-
-### Infrastructure
-- **Local Development**: Ollama + FastAPI + Vite
-- **Containerization**: Docker Compose
-- **Storage**: Local filesystem + ChromaDB
-
-## Architecture
+ContratLens FR answers questions about contracts with RAG (retrieval augmented generation): it searches the relevant passages of the documents, then asks an LLM to answer from them.
 
 ```
-┌─────────────┐
-│   Browser   │
-│  (React UI) │
-└──────┬──────┘
-       │ HTTP
-       ▼
-┌─────────────┐      ┌──────────┐
-│  FastAPI    │◄────►│ ChromaDB │
-│   Backend   │      │  Vector  │
-└──────┬──────┘      │    DB    │
-       │             └──────────┘
-       ▼
-┌─────────────┐
-│   Ollama    │
-│     LLM     │
-└─────────────┘
+┌──────────────┐  HTTP   ┌──────────────┐      ┌──────────────────────────┐
+│   Browser    │────────►│   FastAPI    │─────►│ LLM: Gemini, OpenAI,     │
+│  React app   │◄────────│   backend    │◄─────│ Anthropic or Ollama      │
+└──────────────┘         └──────┬───────┘      └──────────────────────────┘
+                                │
+              ┌─────────────────┼──────────────────┐
+              ▼                 ▼                  ▼
+        data/raw            SQLite             ChromaDB
+     uploaded files   documents, analyses   passages, vectors
 ```
 
-### Request Flow
+## Backend (`backend/app`)
 
-1. **Upload**: User uploads contract → Backend stores file
-2. **Parse**: Extract text with structure → Generate chunks
-3. **Embed**: Create vector embeddings → Index in ChromaDB
-4. **Query**: User asks question → Generate query embedding
-5. **Retrieve**: Search vector DB → Get top relevant chunks
-6. **Generate**: Send chunks to LLM → Generate grounded answer
-7. **Respond**: Return answer + citations → Display in UI
+| File | Role |
+|------|------|
+| `main.py` | Creates the app, checks the documents at startup |
+| `core/config.py` | Every setting, read from the environment or `backend/.env` |
+| `core/errors.py` | Expected failures, whose message is shown to the user |
+| `api/status.py` | State of the backend, used by the frontend to show its notices |
+| `api/upload.py`, `api/documents.py` | Upload, list and indexing of the documents |
+| `api/chat.py`, `api/analysis.py` | Questions and structured analysis |
+| `services/parser_service.py` | Text of PDF and DOCX files, tables included |
+| `services/chunk_service.py` | Splits the text into passages |
+| `services/embed_service.py` | Turns the passages into vectors, locally |
+| `services/retrieval_service.py` | Stores and searches the passages in ChromaDB |
+| `services/indexing_service.py` | Runs the four steps above for a document |
+| `services/llm_service.py` | Calls the configured LLM provider |
+| `services/qualification_service.py` | Structured analysis of a contract |
+| `services/store.py` | Documents and analyses, in SQLite |
 
-## File Structure
+## Indexing
 
-```
-contratlens-fr/
-├── backend/                    # Python FastAPI backend
-│   ├── app/
-│   │   ├── api/               # REST endpoints
-│   │   │   ├── upload.py      # File upload
-│   │   │   ├── documents.py   # Document management
-│   │   │   ├── chat.py        # Q&A chat
-│   │   │   └── analysis.py    # Contract analysis
-│   │   ├── services/          # Business logic
-│   │   │   ├── parser_service.py      # PDF/DOCX parsing
-│   │   │   ├── chunk_service.py       # Text chunking
-│   │   │   ├── embed_service.py       # Embeddings
-│   │   │   ├── retrieval_service.py   # Vector search
-│   │   │   ├── llm_service.py         # LLM interaction
-│   │   │   └── qualification_service.py # Analysis
-│   │   ├── models/            # Data models
-│   │   │   ├── document.py
-│   │   │   ├── chunk.py
-│   │   │   ├── chat.py
-│   │   │   └── analysis.py
-│   │   ├── core/              # Core utilities
-│   │   │   ├── config.py      # Settings
-│   │   │   └── logging.py     # Logging setup
-│   │   └── main.py            # App entry point
-│   ├── requirements.txt       # Python dependencies
-│   ├── .env.example           # Environment template
-│   └── Dockerfile
-│
-├── frontend/                   # React frontend
-│   ├── src/
-│   │   ├── components/
-│   │   │   └── Layout.jsx     # Main layout
-│   │   ├── pages/
-│   │   │   ├── HomePage.jsx   # Landing page
-│   │   │   ├── UploadPage.jsx # Upload interface
-│   │   │   ├── DocumentsPage.jsx # Document list
-│   │   │   ├── ChatPage.jsx   # Q&A interface
-│   │   │   └── AnalysisPage.jsx # Analysis view
-│   │   ├── App.jsx            # App router
-│   │   ├── main.jsx           # Entry point
-│   │   └── index.css          # Global styles
-│   ├── package.json
-│   ├── vite.config.js
-│   ├── index.html
-│   └── Dockerfile
-│
-├── data/                       # Data storage
-│   ├── raw/                   # Uploaded documents
-│   ├── processed/             # Processed chunks
-│   └── vectordb/              # ChromaDB data
-│
-├── .vscode/                    # VS Code settings
-│   ├── settings.json
-│   ├── launch.json
-│   ├── tasks.json
-│   └── extensions.json
-│
-├── docs/                       # Documentation
-├── docker-compose.yml          # Docker services
-├── setup.sh                    # Automated setup
-├── README.md                   # Main documentation
-├── SETUP.md                    # Setup instructions
-├── QUICKSTART.md               # Quick start guide
-├── VSCODE_GUIDE.md             # VS Code guide
-└── .gitignore
-```
+1. **Parsing.** PDF pages keep their number. DOCX files do not store page breaks, so their sources have no page.
+2. **Splitting.** Headings start a new section. They are recognized by their text, such as « ARTICLE 4 - LIVRABLES », « Annexe A » or « 3. CRITÈRES D'ÉVALUATION », or by their Word style (heading 1 or 2). What comes before the first one becomes « Préambule ». A table of contents is kept apart as « Sommaire », otherwise its lines would take the place of the articles in the search results. A title directly followed by another one is attached to it: « TITRE II › ARTICLE 4 ». Sections longer than `CHUNK_SIZE` words are cut into passages that overlap by `CHUNK_OVERLAP` words.
+3. **Embedding.** The default model, `multilingual-e5-small`, was chosen for French. On 15 questions about the demo contracts, it finds a right passage among the first 5 for all of them. The English model used before found 11, and its scores were below the relevance threshold for all but one.
+4. **Storage.** Each embedding model has its own ChromaDB collection, as vectors of different models cannot be compared.
 
-## API Endpoints
+A document goes through the statuses `uploaded`, `processing`, then `indexed` or `failed`, with an `error_message` that says why in the last case. If the backend stops during an indexing, the document is marked as `failed` at the next start, and can be indexed again.
 
-### Documents
-- `POST /api/v1/documents/upload` - Upload document
-- `POST /api/v1/documents/{id}/index` - Index document
-- `GET /api/v1/documents` - List documents
-- `GET /api/v1/documents/{id}` - Get document details
+## Questions
 
-### Analysis
-- `POST /api/v1/analysis/{id}` - Analyze contract
-- `GET /api/v1/analysis/{id}` - Get analysis result
+1. The `TOP_K_RETRIEVAL` closest passages are retrieved, and those below `MIN_RELEVANCE_SCORE` ignored. If none is left, the app says so without calling the LLM.
+2. The LLM gets these passages, the last `CHAT_HISTORY_MESSAGES` messages and the question. It is asked to answer from the passages only, and to cite them.
+3. The answer is returned with its sources. « Confiance » is the average relevance of the passages, not a guarantee that the answer is right.
 
-### Chat
-- `POST /api/v1/chat/{document_id}` - Chat with document
-- `POST /api/v1/chat/kb` - Chat with knowledge base
-- `POST /api/v1/feedback` - Submit feedback
+`MIN_RELEVANCE_SCORE` depends on the model. The scores of E5 models are all high: about 0.8 and above for a good passage, and still 0.75 to 0.79 for a question unrelated to the contracts. The threshold is therefore only a first filter, and the instructions given to the LLM do the rest.
 
-### Health
-- `GET /` - API info
-- `GET /health` - Health check
+## Analysis
 
-## Data Models
+The text of the contract, up to `ANALYSIS_MAX_CHARS` characters, is sent to the LLM in a single request that asks for a JSON object. Each extracted item is validated separately, so a malformed one does not lose the others. The result is saved, and shown again when the page is reopened.
 
-### Document
-```python
-{
-  "id": "uuid",
-  "filename": "contract.pdf",
-  "doc_type": "contract",
-  "status": "indexed",
-  "upload_date": "2024-01-15T10:30:00",
-  "num_pages": 25
-}
-```
+The qualification score measures how complete the contract looks: 0.5, plus 0.2 if deliverables were found, 0.1 for risks and 0.1 for mandatory documents, minus 0.1 if more than three pieces of information are missing.
 
-### Chat Request
-```python
-{
-  "question": "Quelles sont les pénalités?",
-  "document_id": "uuid",
-  "conversation_history": []
-}
-```
+## Frontend (`frontend/src`)
 
-### Chat Response
-```python
-{
-  "answer": "Les pénalités sont...",
-  "citations": [
-    {
-      "document_id": "uuid",
-      "page_number": 12,
-      "section_title": "Article 8",
-      "excerpt": "...",
-      "relevance_score": 0.92
-    }
-  ],
-  "confidence": 0.85,
-  "answer_id": "uuid"
-}
-```
-
-## Configuration
-
-### Environment Variables (.env)
-```bash
-# LLM
-OLLAMA_BASE_URL=http://localhost:11434
-OLLAMA_MODEL=qwen2.5:7b
-
-# Embeddings
-EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
-
-# Vector DB
-CHROMA_PERSIST_DIRECTORY=../data/vectordb
-
-# RAG
-CHUNK_SIZE=500
-CHUNK_OVERLAP=50
-TOP_K_RETRIEVAL=5
-MIN_RELEVANCE_SCORE=0.5
-
-# Upload
-MAX_UPLOAD_SIZE_MB=50
-ALLOWED_EXTENSIONS=pdf,docx
-```
-
-## Development Workflow
-
-### 1. Setup
-```bash
-./setup.sh  # Automated setup
-```
-
-### 2. Development
-```bash
-# Terminal 1: Backend
-cd backend && source venv/bin/activate
-uvicorn app.main:app --reload
-
-# Terminal 2: Frontend
-cd frontend && npm run dev
-
-# Terminal 3: Ollama
-ollama serve
-```
-
-### 3. Testing
-```bash
-# Backend tests
-cd backend && pytest
-
-# Frontend tests
-cd frontend && npm test
-```
-
-### 4. Docker
-```bash
-docker-compose up -d
-```
-
-## RAG Pipeline Details
-
-### 1. Document Ingestion
-- Accept PDF/DOCX upload
-- Extract text with structure
-- Store metadata (pages, sections)
-
-### 2. Chunking Strategy
-- Semantic chunking by clause/article
-- Size-based fallback (500 tokens)
-- Chunk overlap (50 tokens)
-- Preserve section metadata
-
-### 3. Embedding Generation
-- Local sentence-transformers model
-- 384-dimensional vectors (MiniLM)
-- Batch processing for efficiency
-
-### 4. Vector Storage
-- ChromaDB persistent storage
-- Metadata filtering by document
-- Cosine similarity search
-
-### 5. Retrieval
-- Dense semantic search
-- Top-K retrieval (default: 5)
-- Minimum relevance threshold (0.5)
-- Return chunks with scores
-
-### 6. Answer Generation
-- System prompt for contract analysis
-- Context window from retrieved chunks
-- Citation requirement enforcement
-- Refuse to answer without evidence
-
-## Prompting Strategy
-
-### System Prompt (French)
-```
-Tu es un assistant expert en analyse de contrats français.
-
-RÈGLES STRICTES:
-1. Réponds UNIQUEMENT à partir du contexte fourni
-2. Cite toujours la source
-3. Si l'information n'est pas dans le contexte, dis-le
-4. Ne fais pas d'inférences légales
-5. Distingue faits et interprétations
-```
-
-### User Prompt Format
-```
-Contexte extrait du contrat:
-[Source 1] Article 5 (Page 3):
-{chunk_text}
-
-[Source 2] Article 8 (Page 7):
-{chunk_text}
-
-Question: {user_question}
-
-Réponds en citant les sources.
-```
-
-## Deployment Options
-
-### Option 1: Local Development
-- Ollama running locally
-- FastAPI on localhost:8000
-- React on localhost:5173
-
-### Option 2: Docker Compose
-- All services containerized
-- Shared networks
-- Volume persistence
-
-### Option 3: Production (Future)
-- Hosted LLM API
-- Cloud vector database
-- CDN for frontend
-
-## Roadmap
-
-### Phase 1: MVP (Current)
-- ✅ Document upload
-- ✅ RAG Q&A
-- ✅ Basic analysis
-- ✅ Local deployment
-
-### Phase 2: Enhancement
-- [ ] Reranking with cross-encoders
-- [ ] Multi-document comparison
-- [ ] Advanced analytics
-- [ ] Export to PDF
-
-### Phase 3: Production
-- [ ] User authentication
-- [ ] Cloud deployment
-- [ ] Team collaboration
-- [ ] API rate limiting
-
-### Phase 4: Advanced
-- [ ] Custom legal ontology
-- [ ] French legal KB integration
-- [ ] Contract templates
-- [ ] Automated alerts
-
-## Performance Metrics
-
-### Response Time Goals
-- Document upload: < 2s
-- Indexing: < 30s per 20 pages
-- Query response: < 3s
-- Analysis: < 15s
-
-### Quality Metrics
-- Retrieval precision: > 80%
-- Answer relevance: > 85%
-- Citation accuracy: 100%
-
-## Security Considerations
-
-- Local processing (no data leaves server)
-- Input validation on uploads
-- File size limits
-- Allowed extensions only
-- No code execution in documents
-
-## Contributing
-
-See CONTRIBUTING.md for:
-- Code style guidelines
-- Testing requirements
-- PR process
-
-## License
-
-MIT License - See LICENSE file
-
-## Support
-
-- Documentation: See README.md
-- Setup issues: See SETUP.md
-- VS Code help: See VSCODE_GUIDE.md
-- Quick start: See QUICKSTART.md
-
----
-
-Built with ❤️ for contract analysis
+| File | Role |
+|------|------|
+| `utils/config.js` | The settings, read from the `VITE_` variables |
+| `utils/api.js` | API client, and error messages |
+| `components/BackendStatusProvider.jsx` | Checks the state of the backend every 30 seconds |
+| `components/BackendNotice.jsx` | Explains what is missing: demo mode, backend offline, LLM not configured |
+| `pages/` | Home, upload, documents, chat, analysis |

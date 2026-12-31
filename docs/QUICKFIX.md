@@ -1,181 +1,44 @@
-# 🚀 ContratLens Quick Fix Guide
+# 🔧 Troubleshooting
 
-## What Was Fixed
-
-### 🔴 Critical Bug: Hardcoded Ollama
-**File:** `backend/app/services/qualification_service.py`
-- **Before:** Always used Ollama regardless of config
-- **After:** Uses configured LLM provider (Google, OpenAI, Anthropic, or Ollama)
-
-### 🟡 Upload Error Handling
-**File:** `frontend/src/pages/UploadPage.jsx`
-- **Before:** Generic "Erreur lors du téléchargement"
-- **After:** Specific errors (network, timeout, server errors)
-
-### 🟢 Configuration Validation
-**File:** `backend/app/services/llm_service.py`
-- **Before:** No validation of API keys or service availability
-- **After:** Validates keys, libraries, and service connectivity
-
----
-
-## Before You Start
-
-### 1. Check Configuration (5 seconds)
-```bash
-cd backend
-python3 check_config.py
-```
-
-**Expected Output:**
-```
-✅ All checks passed! Backend is ready to start.
-```
-
-**If you see errors**, follow the suggestions in the output.
-
----
-
-## Quick Start Guide
-
-### Option A: With Google AI (Free, Recommended)
+Start with this, in `backend/` with the virtual environment activated. It checks the packages, the settings and the LLM:
 
 ```bash
-# 1. Get API key from: https://aistudio.google.com/app/apikey
-
-# 2. Edit backend/.env
-LLM_PROVIDER=google
-GOOGLE_API_KEY=your-key-here
-
-# 3. Install dependency
-pip install google-generativeai
-
-# 4. Verify
-python3 backend/check_config.py
-
-# 5. Start (2 terminals)
-# Terminal 1:
-cd backend && uvicorn app.main:app --reload
-
-# Terminal 2:
-cd frontend && npm run dev
+python check_config.py
 ```
 
-### Option B: Without LLM (Upload Testing Only)
+The bottom of every page of the site also shows the state of the backend.
 
-```bash
-# Just start the servers - upload will work, analysis won't
+## Messages of the app
 
-# Terminal 1:
-cd backend && uvicorn app.main:app --reload
+| Message | What to do |
+|---------|------------|
+| **Backend hors ligne** | Start the backend (`uvicorn app.main:app --reload`). If it is running, check that `VITE_API_URL` has its address, and that `CORS_ORIGINS` in `backend/.env` has the address of the site |
+| **Configuration requise**, « La clé … n'est pas configurée » | Fill in the key in `backend/.env`, then restart the backend |
+| « L'appel au LLM … a échoué » | The reason is in the backend logs: wrong key, exceeded quota, retired model, or answer longer to come than `LLM_TIMEOUT_SECONDS` (Ollama on a slow computer). For a retired model, set another one with `GOOGLE_MODEL`, `OPENAI_MODEL`, `ANTHROPIC_MODEL` or `OLLAMA_MODEL` |
+| « Le backend n'arrive pas à joindre Ollama » | Start it with `ollama serve` |
+| « Le modèle … n'est pas installé dans Ollama » | Run `ollama pull` with the name of the model |
+| **Mode démo** | `VITE_API_URL` is empty. This is expected on a site without a backend, and after `npm run build` on your computer |
+| « L'adresse du backend semble incorrecte » | `VITE_API_URL` leads to a web page instead of the backend. Check that it starts with `http://` or `https://` |
+| « Erreur interne du backend » | Unexpected problem: the details are in the backend logs |
+| « Le modèle de recherche n'a pas pu être chargé » | The backend needs Internet access the first time, to download the embedding model |
+| « Aucun texte trouvé dans ce document » | The PDF is a scan: run it through a text recognition (OCR) tool first |
+| « Ce PDF est protégé par un mot de passe » | Save a copy without the password, and upload it |
+| « Je ne trouve pas d'information pertinente » | Check that the document is indexed, and use a complete question. To get more results, lower `MIN_RELEVANCE_SCORE` |
 
-# Terminal 2:
-cd frontend && npm run dev
-```
+## Installation
 
----
+**`pip install` fails.** Check that `python3 --version` shows 3.12 or later, and that the virtual environment is activated.
 
-## Complete Workflow Test
+**`npm install` or `npm run dev` fails.** Check that `node --version` shows 22.12 or later.
 
-1. **Upload**: http://localhost:5173 → Télécharger → Select file → Upload
-   - ✅ Should see: "Document téléchargé avec succès!"
+**You already used an earlier version of the app.** It did not save the list of documents. Empty `data/raw` and `data/vectordb`, except for their `.gitkeep` files, and upload the documents again.
 
-2. **Index**: Documents page → Click "Indexer" → Wait 10-30 seconds
-   - ✅ Status changes: uploaded → processing → indexed
+**The first indexing is slow.** The embedding model is being downloaded (about 470 MB). This only happens once.
 
-3. **Analyze**: Click "Analyser" button
-   - ✅ Should show: Summary, contract type, scope, score
+**A port is already used.** For the backend, start it with `uvicorn app.main:app --reload --port 8001`, and put `VITE_API_URL=http://localhost:8001` in `frontend/.env.development.local`. If the frontend starts on another port than 5173, add its address to `CORS_ORIGINS`.
 
-4. **Chat**: Click "Chat" button → Ask questions
-   - ✅ Should get answers with citations
+**A setting has no effect.** Restart the backend after changing `backend/.env`. `CHUNK_SIZE` and `CHUNK_OVERLAP` only apply to the documents indexed from then on. Restart `npm run dev` after changing the frontend settings. On a deployed site, build it again.
 
----
+## Starting from scratch
 
-## Troubleshooting One-Liners
-
-**Backend won't start:**
-```bash
-cd backend && pip install -r requirements.txt
-```
-
-**"Network Error" in frontend:**
-```bash
-curl http://localhost:8000/health  # Check if backend running
-```
-
-**Upload button does nothing:**
-1. Open browser console (F12)
-2. Look for errors
-3. Check that backend is on port 8000
-
-**Analysis fails:**
-```bash
-cd backend && python3 check_config.py  # Verify LLM config
-```
-
----
-
-## Files You Can Run
-
-```bash
-# Check backend configuration
-python3 backend/check_config.py
-
-# Test backend connectivity
-./test-backend.sh
-
-# Start backend
-cd backend && uvicorn app.main:app --reload
-
-# Start frontend
-cd frontend && npm run dev
-```
-
----
-
-## Your Current Setup
-
-Based on your `.env` file, you have:
-- **Provider:** Currently needs to be configured
-- **Embedding:** ✅ sentence-transformers (local, no key needed)
-- **Vector DB:** ✅ ChromaDB (local, no key needed)
-
-**To make it work, choose ONE:**
-1. Google AI - Get free key from https://aistudio.google.com/app/apikey
-2. OpenAI - Paid, requires credit card
-3. Ollama - Free but needs installation and download (~4GB model)
-
----
-
-## Quick Test (Without LLM)
-
-Want to just test if the code works?
-
-```bash
-# Terminal 1 - Backend
-cd backend
-uvicorn app.main:app --reload
-
-# Terminal 2 - Frontend  
-cd frontend
-npm run dev
-
-# Then try uploading a document
-# Upload will work ✅
-# Analysis will fail ❌ (no LLM configured)
-```
-
-This proves the code is working, just needs LLM configured.
-
----
-
-## Summary
-
-✅ **Fixed Issues:**
-1. Analysis service no longer hardcoded to Ollama
-2. Better error messages in UI
-3. Configuration validation on startup
-4. Added diagnostic tools
-
-🎯 **Next Step:**
-Run `python3 backend/check_config.py` and follow its instructions!
+To remove all the documents, analyses and search data, stop the backend and empty `data/raw`, `data/processed` and `data/vectordb`, except for their `.gitkeep` files.
