@@ -1,10 +1,21 @@
 import { Link, useLocation } from 'react-router-dom'
-import { FileText, Upload, Database, Home, Zap, Menu, X } from 'lucide-react'
+import { FileText, Upload, Database, Home, MessageSquare, Zap, Menu, X } from 'lucide-react'
 import ParticleNetwork from './ParticleNetwork'
 import { useState } from 'react'
+import { useBackendStatus } from '../utils/backendStatus'
+
+const STATUS = {
+  checking: { label: 'Connexion au backend…', color: '#fbbf24' },
+  demo: { label: 'Mode démo', color: '#fbbf24' },
+  offline: { label: 'Backend hors ligne', color: '#ef4444' },
+  online: { label: 'Système opérationnel', color: '#00ff9d' },
+  unconfigured: { label: 'LLM non configuré', color: '#fbbf24' }
+}
 
 export default function Layout({ children }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const { state, info } = useBackendStatus()
+  const status = STATUS[state === 'online' && !info.llm.configured ? 'unconfigured' : state]
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', position: 'relative' }}>
@@ -72,6 +83,8 @@ export default function Layout({ children }) {
           {/* Mobile Menu Button */}
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+            aria-label="Menu"
+            aria-expanded={mobileMenuOpen}
             style={{
               display: window.innerWidth >= 768 ? 'none' : 'flex',
               marginLeft: 'auto',
@@ -98,6 +111,7 @@ export default function Layout({ children }) {
             <NavLink to="/" icon={<Home size={18} />}>Accueil</NavLink>
             <NavLink to="/upload" icon={<Upload size={18} />}>Télécharger</NavLink>
             <NavLink to="/documents" icon={<Database size={18} />}>Documents</NavLink>
+            <NavLink to="/chat" icon={<MessageSquare size={18} />}>Chat</NavLink>
           </div>
         </div>
 
@@ -120,6 +134,9 @@ export default function Layout({ children }) {
             </MobileNavLink>
             <MobileNavLink to="/documents" icon={<Database size={18} />} onClick={() => setMobileMenuOpen(false)}>
               Documents
+            </MobileNavLink>
+            <MobileNavLink to="/chat" icon={<MessageSquare size={18} />} onClick={() => setMobileMenuOpen(false)}>
+              Chat
             </MobileNavLink>
           </div>
         )}
@@ -192,13 +209,13 @@ export default function Layout({ children }) {
               width: '6px',
               height: '6px',
               borderRadius: '50%',
-              background: '#00ff9d',
-              boxShadow: '0 0 10px rgba(0, 255, 157, 0.6)',
+              background: status.color,
+              boxShadow: `0 0 10px ${status.color}`,
               animation: 'pulse 2s ease-in-out infinite'
             }}></div>
-            <span>Système opérationnel</span>
+            <span>{status.label}</span>
             <span>•</span>
-            <span>© 2026</span>
+            <span>© {new Date().getFullYear()}</span>
           </div>
         </div>
       </footer>

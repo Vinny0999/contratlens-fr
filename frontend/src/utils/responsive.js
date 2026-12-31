@@ -1,3 +1,19 @@
+import { useEffect, useReducer } from 'react'
+
+const BREAKPOINTS = [480, 640, 768]
+
+// The pages read window.innerWidth while rendering. This renders them again when the
+// window crosses one of the widths they test: resized window, rotated phone.
+export function useBreakpoints() {
+  const [, render] = useReducer((count) => count + 1, 0)
+
+  useEffect(() => {
+    const queries = BREAKPOINTS.map((width) => window.matchMedia(`(min-width: ${width}px)`))
+    queries.forEach((query) => query.addEventListener('change', render))
+    return () => queries.forEach((query) => query.removeEventListener('change', render))
+  }, [])
+}
+
 // Responsive utility functions
 export const useResponsive = () => {
   const isMobile = () => window.innerWidth < 768

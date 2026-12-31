@@ -1,25 +1,30 @@
-import axios from 'axios'
+import BackendNotice from '../components/BackendNotice'
+import api, { errorMessage } from '../utils/api'
+import { useDocumentName } from '../utils/useDocumentName'
 import { BookOpen, Bot, Send, User } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 
 export default function ChatPage() {
   const { documentId } = useParams()
+  const documentName = useDocumentName(documentId)
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
-  const bottomRef = useRef(null)
+  const messagesRef = useRef(null)
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
+    // Only scroll the conversation, not the whole page
+    const element = messagesRef.current
+    element?.scrollTo({ top: element.scrollHeight, behavior: 'smooth' })
+  }, [messages, loading])
 
   const sendMessage = async () => {
     if (!input.trim() || loading) return
 
     const question = input.trim()
     const userMessage = { role: 'user', content: question }
-    const history = messages.map(m => ({ role: m.role, content: m.content }))
+    const history = messages.filter(m => !m.isError).map(m => ({ role: m.role, content: m.content }))
 
     setMessages(prev => [...prev, userMessage])
     setInput('')
@@ -27,12 +32,11 @@ export default function ChatPage() {
 
     try {
       const endpoint = documentId
-        ? `http://localhost:8000/api/v1/chat/${documentId}`
-        : 'http://localhost:8000/api/v1/chat/kb'
+        ? `/chat/${documentId}`
+        : '/chat/kb'
 
-      const response = await axios.post(endpoint, {
+      const response = await api.post(endpoint, {
         question,
-        document_id: documentId || null,
         conversation_history: history
       })
 
@@ -45,10 +49,9 @@ export default function ChatPage() {
         confidence
       }])
     } catch (err) {
-      const detail = err.response?.data?.detail || err.message
       setMessages(prev => [...prev, {
         role: 'assistant',
-        content: `Erreur: ${detail}`,
+        content: `Erreur: ${errorMessage(err)}`,
         citations: [],
         isError: true
       }])
@@ -65,6 +68,8 @@ export default function ChatPage() {
       display: 'flex', 
       flexDirection: 'column' 
     }}>
+      <BackendNotice />
+
       {/* Header */}
       <div style={{
         background: 'white',
@@ -79,7 +84,7 @@ export default function ChatPage() {
           color: '#1e293b', 
           margin: 0 
         }}>
-          Chat avec le contrat
+          {documentId ? 'Chat avec le contrat' : 'Chat avec tous les contrats'}
         </h1>
         <p style={{ 
           color: '#64748b', 
@@ -87,12 +92,12 @@ export default function ChatPage() {
           marginTop: '0.25rem',
           wordBreak: 'break-word'
         }}>
-          {documentId ? `Document: ${documentId}` : 'Base de connaissances complète'}
+          {documentId ? `Document: ${documentName}` : 'Recherche dans tous les documents indexés'}
         </p>
       </div>
 
       {/* Messages */}
-      <div style={{
+      <div ref={messagesRef} style={{
         flex: 1,
         background: 'white',
         padding: 'clamp(1rem, 3vw, 1.5rem)',
@@ -104,12 +109,12 @@ export default function ChatPage() {
         {messages.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '3rem', color: '#94a3b8' }}>
             <Bot size={48} style={{ margin: '0 auto 1rem', display: 'block' }} />
-            <p style={{ marginBottom: '0.5rem', fontWeight: 500 }}>Posez une question sur le contrat</p>
+            <p style={{ marginBottom: '0.5rem', fontWeight: 500 }}>Posez une question sur {documentId ? 'le contrat' : 'vos contrats'}</p>
             <p style={{ fontSize: '0.85rem' }}>Exemple: "Quel est le coût total ?" · "Quelles sont les pénalités ?"</p>
           </div>
         ) : (
           messages.map((msg, idx) => (
-            <MessageBubble key={idx} message={msg} />
+            <MessageBubble key={idx} message={msg} showDocument={!documentId} />
           ))
         )}
 
@@ -128,7 +133,6 @@ export default function ChatPage() {
           </div>
         )}
 
-        <div ref={bottomRef} />
       </div>
 
       {/* Input */}
@@ -146,7 +150,8 @@ export default function ChatPage() {
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && sendMessage()}
             placeholder="Posez votre question en français…"
-            disabled={loading}
+            aria-label="Votre question"
+            maxLength={4000}
             style={{
               flex: 1,
               minWidth: window.innerWidth < 640 ? '100%' : 'auto',
@@ -160,6 +165,7 @@ export default function ChatPage() {
           <button
             onClick={sendMessage}
             disabled={loading || !input.trim()}
+            aria-label="Envoyer"
             style={{
               background: '#3b82f6',
               color: 'white',
@@ -186,7 +192,7 @@ export default function ChatPage() {
   )
 }
 
-function MessageBubble({ message }) {
+function MessageBubble({ message, showDocument }) {
   const isUser = message.role === 'user'
 
   return (
@@ -241,6 +247,7 @@ function MessageBubble({ message }) {
                   <BookOpen size={12} style={{ color: '#3b82f6', flexShrink: 0 }} />
                   <span style={{ fontWeight: 600, color: '#3b82f6', flex: '1 1 auto' }}>
                     Source {i + 1}
+                    {showDocument && ` · ${citation.document_name}`}
                     {citation.section_title && ` · ${citation.section_title}`}
                     {citation.page_number && ` · Page ${citation.page_number}`}
                   </span>

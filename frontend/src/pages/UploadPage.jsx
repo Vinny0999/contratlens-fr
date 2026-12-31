@@ -1,8 +1,15 @@
 import { useState, useEffect } from 'react'
-import { Upload, FileText, CheckCircle, AlertCircle, Loader2, Info, Key, Github } from 'lucide-react'
-import axios from 'axios'
+import { Link } from 'react-router-dom'
+import { Upload, FileText, CheckCircle, AlertCircle, Loader2 } from 'lucide-react'
+import BackendNotice from '../components/BackendNotice'
+import api, { errorMessage } from '../utils/api'
+import { useBackendStatus } from '../utils/backendStatus'
 
 export default function UploadPage() {
+  const { info } = useBackendStatus()
+  const extensions = info?.upload.allowed_extensions ?? ['pdf', 'docx']
+  const formats = extensions.map((ext) => ext.toUpperCase()).join(' ou ')
+  const maxSizeMb = info?.upload.max_size_mb
   const [file, setFile] = useState(null)
   const [uploading, setUploading] = useState(false)
   const [result, setResult] = useState(null)
@@ -16,12 +23,18 @@ export default function UploadPage() {
     }
   }, [])
 
-  const handleFileChange = (e) => {
-    const selectedFile = e.target.files[0]
-    if (selectedFile) {
-      setFile(selectedFile)
-      setResult(null)
+  const selectFile = (selectedFile) => {
+    if (!selectedFile) return
+    setResult(null)
+
+    const extension = selectedFile.name.split('.').pop().toLowerCase()
+    if (!extensions.includes(extension)) {
+      setError(`Format non pris en charge. Formats acceptés : ${formats}`)
+    } else if (maxSizeMb && selectedFile.size > maxSizeMb * 1024 * 1024) {
+      setError(`Fichier trop volumineux. Taille maximale : ${maxSizeMb} Mo`)
+    } else {
       setError(null)
+      setFile(selectedFile)
     }
   }
 
@@ -35,26 +48,14 @@ export default function UploadPage() {
     formData.append('file', file)
 
     try {
-      const response = await axios.post('http://localhost:8000/api/v1/documents/upload', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        timeout: 30000 // 30 second timeout
+      const response = await api.post('/documents/upload', formData, {
+        timeout: 120000 // Large files on slow connections
       })
       
       setResult(response.data)
       setFile(null)
     } catch (err) {
-      console.error('Upload error:', err)
-      
-      if (err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT') {
-        setError('Timeout: Le serveur backend ne répond pas')
-      } else if (err.code === 'ERR_NETWORK' || err.message?.includes('Network Error')) {
-        setError('Erreur réseau: Vérifiez que le backend est démarré (http://localhost:8000)')
-      } else if (err.response) {
-        // Server responded with error
-        setError(err.response?.data?.detail || `Erreur serveur: ${err.response.status}`)
-      } else {
-        setError('Erreur lors du téléchargement: ' + (err.message || 'Erreur inconnue'))
-      }
+      setError(errorMessage(err))
     } finally {
       setUploading(false)
     }
@@ -62,103 +63,8 @@ export default function UploadPage() {
 
   return (
     <div className="upload-container scroll-animate" style={{ maxWidth: '900px', margin: '0 auto' }}>
-      {/* Demo Warning */}
-      <div style={{
-        background: 'rgba(251, 191, 36, 0.1)',
-        border: '1px solid rgba(251, 191, 36, 0.3)',
-        borderRadius: '1rem',
-        padding: 'clamp(1rem, 3vw, 1.25rem) clamp(1rem, 4vw, 1.5rem)',
-        marginBottom: 'clamp(1.5rem, 4vw, 2rem)',
-        display: 'flex',
-        alignItems: 'flex-start',
-        gap: 'clamp(0.75rem, 2vw, 1rem)',
-        animation: 'fadeIn 0.5s ease-out',
-        flexWrap: 'wrap'
-      }}>
-        <Info size={window.innerWidth < 640 ? 20 : 24} style={{ color: '#fbbf24', flexShrink: 0, marginTop: '0.125rem' }} />
-        <div style={{ flex: 1, minWidth: '200px' }}>
-          <h3 style={{ 
-            color: '#fbbf24', 
-            fontSize: 'clamp(0.95rem, 2.5vw, 1.0625rem)', 
-            fontWeight: 700,
-            marginBottom: '0.5rem'
-          }}>
-            Mode Démo
-          </h3>
-          <p style={{ 
-            color: '#b0b0b0', 
-            fontSize: 'clamp(0.85rem, 2vw, 0.95rem)', 
-            lineHeight: 1.6, 
-            marginBottom: '0.75rem' 
-          }}>
-            Cet environnement est une démonstration. Pour une utilisation complète, veuillez cloner ce projet GitHub et exécuter le backend localement :
-          </p>
-          <a href="https://github.com/Vinny0999/contratlens-fr" 
-             target="_blank" 
-             rel="noopener noreferrer"
-             style={{
-               display: 'inline-flex',
-               alignItems: 'center',
-               gap: '0.5rem',
-               background: 'linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%)',
-               color: '#000',
-               padding: '0.5rem 1rem',
-               borderRadius: '0.5rem',
-               fontWeight: 700,
-               fontSize: 'clamp(0.8rem, 2vw, 0.9rem)',
-               textDecoration: 'none'
-             }}>
-            <Github size={window.innerWidth < 640 ? 16 : 18} />
-            Voir sur GitHub
-          </a>
-        </div>
-      </div>
-      
-      {/* API Key Reminder */}
-      <div style={{
-        background: 'rgba(0, 212, 255, 0.1)',
-        border: '1px solid rgba(0, 212, 255, 0.3)',
-        borderRadius: '1rem',
-        padding: 'clamp(1rem, 3vw, 1.25rem) clamp(1rem, 4vw, 1.5rem)',
-        marginBottom: 'clamp(1.5rem, 4vw, 2rem)',
-        display: 'flex',
-        alignItems: 'flex-start',
-        gap: 'clamp(0.75rem, 2vw, 1rem)',
-        animation: 'fadeIn 0.5s ease-out',
-        flexWrap: 'wrap'
-      }}>
-        <Key size={window.innerWidth < 640 ? 20 : 24} style={{ color: '#00d4ff', flexShrink: 0, marginTop: '0.125rem' }} />
-        <div style={{ flex: 1, minWidth: '200px' }}>
-          <h3 style={{ 
-            color: '#00d4ff', 
-            fontSize: 'clamp(0.95rem, 2.5vw, 1.0625rem)', 
-            fontWeight: 700,
-            marginBottom: '0.5rem'
-          }}>
-            Configuration requise
-          </h3>
-          <p style={{ 
-            color: '#b0b0b0', 
-            fontSize: 'clamp(0.85rem, 2vw, 0.95rem)', 
-            lineHeight: 1.6, 
-            marginBottom: '0.75rem' 
-          }}>
-            Pour analyser vos documents, vous devez configurer une clé API LLM:
-          </p>
-          <ul style={{ 
-            color: '#b0b0b0', 
-            fontSize: 'clamp(0.8rem, 2vw, 0.9rem)', 
-            lineHeight: 1.7, 
-            paddingLeft: 'clamp(1rem, 3vw, 1.5rem)', 
-            margin: 0 
-          }}>
-            <li style={{ marginBottom: '0.25rem' }}><strong style={{ color: '#00ff9d' }}>OpenAI:</strong> Ajoutez <code>OPENAI_API_KEY</code> dans <code>backend/.env</code></li>
-            <li style={{ marginBottom: '0.25rem' }}><strong style={{ color: '#00ff9d' }}>Google AI:</strong> Ajoutez <code>GOOGLE_API_KEY</code> dans <code>backend/.env</code></li>
-            <li><strong style={{ color: '#00ff9d' }}>Ollama (Local):</strong> Installez et démarrez Ollama localement (gratuit)</li>
-          </ul>
-        </div>
-      </div>
-      
+      <BackendNotice />
+
       {/* Header */}
       <div style={{ textAlign: 'center', marginBottom: 'clamp(2rem, 5vw, 3rem)' }}>
         <h1 style={{ 
@@ -177,7 +83,7 @@ export default function UploadPage() {
           color: '#b0b0b0',
           padding: '0 1rem'
         }}>
-          Importez votre contrat PDF ou DOCX pour commencer l'analyse
+          Importez votre contrat {formats} pour commencer l'analyse
         </p>
       </div>
 
@@ -206,12 +112,13 @@ export default function UploadPage() {
 
         <div style={{ position: 'relative', zIndex: 1 }}>
           {!file ? (
-            <label style={{ cursor: 'pointer', display: 'block' }}>
+            <label className="file-picker" style={{ cursor: 'pointer', display: 'block', position: 'relative' }}>
               <div 
                 style={{
                   border: dragActive ? '3px dashed #00ff9d' : '3px dashed rgba(16, 185, 129, 0.3)',
                   borderRadius: '1rem',
                   padding: 'clamp(2.5rem, 6vw, 4rem) clamp(1rem, 4vw, 2rem)',
+                  textAlign: 'center',
                   transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
                   background: dragActive ? 'rgba(16, 185, 129, 0.1)' : 'transparent'
                 }}
@@ -226,11 +133,7 @@ export default function UploadPage() {
                 onDrop={(e) => {
                   e.preventDefault()
                   setDragActive(false)
-                  if (e.dataTransfer.files[0]) {
-                    setFile(e.dataTransfer.files[0])
-                    setResult(null)
-                    setError(null)
-                  }
+                  selectFile(e.dataTransfer.files[0])
                 }}
               >
                 <div style={{
@@ -291,14 +194,14 @@ export default function UploadPage() {
                   marginTop: 'clamp(1rem, 3vw, 1.5rem)',
                   fontWeight: 500
                 }}>
-                  PDF ou DOCX • Maximum 50 MB
+                  {formats}{maxSizeMb && ` • Maximum ${maxSizeMb} Mo`}
                 </p>
               </div>
               <input
                 type="file"
-                accept=".pdf,.docx"
-                onChange={handleFileChange}
-                style={{ display: 'none' }}
+                accept={extensions.map((ext) => `.${ext}`).join(',')}
+                onChange={(e) => selectFile(e.target.files[0])}
+                className="visually-hidden"
               />
             </label>
           ) : (
@@ -339,7 +242,7 @@ export default function UploadPage() {
                   fontSize: 'clamp(0.85rem, 2.5vw, 0.95rem)',
                   fontWeight: 500
                 }}>
-                  {(file.size / 1024 / 1024).toFixed(2)} MB
+                  {(file.size / 1024 / 1024).toFixed(2)} Mo
                 </p>
               </div>
               
@@ -463,13 +366,9 @@ export default function UploadPage() {
                   Document téléversé avec succès!
                 </span>
               </div>
-              <p style={{ color: '#00d4ff', fontSize: '0.95rem', marginLeft: '2rem' }}>
-                ID: <code style={{ 
-                  background: 'rgba(16, 185, 129, 0.15)', 
-                  padding: '0.25rem 0.5rem', 
-                  borderRadius: '0.25rem',
-                  fontWeight: 600
-                }}>{result.id}</code>
+              <p style={{ color: '#b0b0b0', fontSize: '0.95rem', marginLeft: '2rem' }}>
+                {result.filename} est prêt à être indexé.{' '}
+                <Link to="/documents" style={{ color: '#00d4ff', fontWeight: 700 }}>Voir mes documents</Link>
               </p>
             </div>
           )}

@@ -177,6 +177,21 @@ textarea:focus-visible {
   outline-offset: 2px;
 }
 
+/* Not visible, but still reachable with the keyboard, unlike display: none */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.file-picker:has(input:focus-visible) {
+  outline: 2px solid #00ff9d;
+  outline-offset: 4px;
+  border-radius: 1rem;
+}
+
 /* Smooth transitions */
 * {
   transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;

@@ -1,26 +1,40 @@
-import axios from 'axios'
+import BackendNotice from '../components/BackendNotice'
+import api, { errorMessage } from '../utils/api'
+import { useBackendStatus } from '../utils/backendStatus'
 import { FileSearch, FileText, MessageSquare, RefreshCw } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 export default function DocumentsPage() {
+  const { state } = useBackendStatus()
   const [documents, setDocuments] = useState([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
 
-  useEffect(() => {
-    fetchDocuments()
-  }, [])
-
-  const fetchDocuments = async () => {
+  const fetchDocuments = useCallback(async () => {
     try {
-      const response = await axios.get('http://localhost:8000/api/v1/documents')
+      const response = await api.get('/documents')
       setDocuments(response.data)
-    } catch (error) {
-      console.error('Error fetching documents:', error)
+      setError(null)
+    } catch (err) {
+      setError(errorMessage(err))
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
+
+  // Load the documents, and again when the backend comes back
+  useEffect(() => {
+    fetchDocuments()
+  }, [fetchDocuments, state])
+
+  // Follow the documents being indexed, including those started before opening the page
+  const isIndexing = documents.some((doc) => doc.status === 'processing')
+  useEffect(() => {
+    if (!isIndexing) return
+    const timer = setInterval(fetchDocuments, 2000)
+    return () => clearInterval(timer)
+  }, [isIndexing, fetchDocuments])
 
   if (loading) {
     return (
@@ -54,11 +68,28 @@ export default function DocumentsPage() {
           Mes Documents
         </h1>
         <p style={{ color: '#b0b0b0', fontSize: 'clamp(0.95rem, 2.5vw, 1.0625rem)' }}>
-          {documents.length} document(s) téléchargé(s)
+          {error ? 'Documents indisponibles' : `${documents.length} document(s) téléchargé(s)`}
         </p>
       </div>
 
-      {documents.length === 0 ? (
+      <BackendNotice />
+
+      {state === 'demo' ? null : error ? (
+        <div style={{ textAlign: 'center', color: '#ef4444', padding: '2rem' }}>
+          <p style={{ marginBottom: '1rem', fontWeight: 600 }}>{error}</p>
+          <button onClick={fetchDocuments} style={{
+            background: 'rgba(0, 255, 157, 0.1)',
+            color: '#00ff9d',
+            border: '1px solid rgba(0, 255, 157, 0.3)',
+            padding: '0.625rem 1.25rem',
+            borderRadius: '0.625rem',
+            fontWeight: 700,
+            cursor: 'pointer'
+          }}>
+            Réessayer
+          </button>
+        </div>
+      ) : documents.length === 0 ? (
         <div style={{
           background: 'rgba(0, 255, 157, 0.05)',
           border: '1px solid rgba(0, 255, 157, 0.2)',
@@ -105,7 +136,7 @@ export default function DocumentsPage() {
       ) : (
         <div style={{ display: 'grid', gap: '1.25rem' }}>
           {documents.map((doc) => (
-            <DocumentCard key={doc.id} document={doc} onIndexed={fetchDocuments} />
+            <DocumentCard key={doc.id} document={doc} onIndexing={fetchDocuments} />
           ))}
         </div>
       )}
@@ -113,7 +144,14 @@ export default function DocumentsPage() {
   )
 }
 
-function DocumentCard({ document, onIndexed }) {
+const STATUS_LABELS = {
+  uploaded: 'À indexer',
+  processing: 'Indexation',
+  indexed: 'Indexé',
+  failed: 'Échec'
+}
+
+function DocumentCard({ document, onIndexing }) {
   const [indexing, setIndexing] = useState(false)
   const [error, setError] = useState(null)
 
@@ -128,23 +166,11 @@ function DocumentCard({ document, onIndexed }) {
     setIndexing(true)
     setError(null)
     try {
-      await axios.post(`http://localhost:8000/api/v1/documents/${document.id}/index`)
-      // Poll until indexed or failed
-      const poll = setInterval(async () => {
-        try {
-          const res = await axios.get(`http://localhost:8000/api/v1/documents/${document.id}`)
-          if (res.data.status === 'indexed' || res.data.status === 'failed') {
-            clearInterval(poll)
-            setIndexing(false)
-            onIndexed()
-          }
-        } catch {
-          clearInterval(poll)
-          setIndexing(false)
-        }
-      }, 2000)
+      await api.post(`/documents/${document.id}/index`)
+      await onIndexing()
     } catch (err) {
-      setError('Erreur lors de l\'indexation')
+      setError(errorMessage(err))
+    } finally {
       setIndexing(false)
     }
   }
@@ -225,7 +251,7 @@ function DocumentCard({ document, onIndexed }) {
               textTransform: 'capitalize',
               color: '#909090'
             }}>
-              {document.doc_type}
+              {document.doc_type === 'contract' ? 'Contrat' : document.doc_type}
             </span>
             <span>•</span>
             <span style={{ 
@@ -233,7 +259,7 @@ function DocumentCard({ document, onIndexed }) {
               fontWeight: 700,
               textTransform: 'capitalize'
             }}>
-              {document.status}
+              {STATUS_LABELS[document.status] || document.status}
             </span>
             {document.num_pages && (
               <>
@@ -244,9 +270,9 @@ function DocumentCard({ document, onIndexed }) {
             <span>•</span>
             <span>{new Date(document.upload_date).toLocaleDateString('fr-FR')}</span>
           </div>
-          {error && (
+          {(error || document.error_message) && (
             <p style={{ fontSize: '0.8125rem', color: '#ef4444', marginTop: '0.5rem', fontWeight: 600 }}>
-              {error}
+              {error || document.error_message}
             </p>
           )}
         </div>

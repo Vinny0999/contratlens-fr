@@ -240,10 +240,10 @@ export default function HomePage() {
           position: 'relative',
           zIndex: 1
         }}>
-          <StatCard icon={<Zap />} value="< 3s" label="Temps de réponse" />
-          <StatCard icon={<Lock />} value="100%" label="Données locales" />
-          <StatCard icon={<TrendingUp />} value="95%+" label="Précision" />
-          <StatCard icon={<Sparkles />} value="Gratuit" label="Avec Ollama" />
+          <StatCard icon={<Zap />} value="2" label="Formats : PDF et DOCX" />
+          <StatCard icon={<Lock />} value="100%" label="Local avec Ollama" />
+          <StatCard icon={<TrendingUp />} value="Sources" label="Citées à chaque réponse" />
+          <StatCard icon={<Sparkles />} value="4" label="Fournisseurs LLM au choix" />
         </div>
       </div>
 

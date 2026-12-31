@@ -1,25 +1,36 @@
-import axios from 'axios'
-import { AlertTriangle, CheckCircle, Clock, FileSearch, FileText, List, Shield } from 'lucide-react'
-import { useState } from 'react'
+import BackendNotice from '../components/BackendNotice'
+import api, { errorMessage } from '../utils/api'
+import { useBackendStatus } from '../utils/backendStatus'
+import { useDocumentName } from '../utils/useDocumentName'
+import { AlertTriangle, CheckCircle, ClipboardList, Clock, FileCheck, FileSearch, FileText, List, Shield } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 
 export default function AnalysisPage() {
   const { documentId } = useParams()
+  const documentName = useDocumentName(documentId)
+  const { info } = useBackendStatus()
   const [analyzing, setAnalyzing] = useState(false)
   const [analysis, setAnalysis] = useState(null)
   const [error, setError] = useState(null)
+
+  // Show the last analysis, if there is one
+  useEffect(() => {
+    let active = true
+    api.get(`/analysis/${documentId}`)
+      .then(({ data }) => active && setAnalysis(data.result))
+      .catch(() => {})
+    return () => { active = false }
+  }, [documentId])
 
   const runAnalysis = async () => {
     setAnalyzing(true)
     setError(null)
     try {
-      const response = await axios.post(
-        `http://localhost:8000/api/v1/analysis/${documentId}`,
-        { document_id: documentId, analysis_types: ['summary', 'needs', 'deliverables', 'risks'] }
-      )
+      const response = await api.post(`/analysis/${documentId}`)
       setAnalysis(response.data.result)
     } catch (err) {
-      setError(err.response?.data?.detail || err.message)
+      setError(errorMessage(err))
     } finally {
       setAnalyzing(false)
     }
@@ -31,18 +42,20 @@ export default function AnalysisPage() {
         fontSize: 'clamp(1.5rem, 4vw, 2rem)', 
         fontWeight: 'bold', 
         marginBottom: '0.5rem', 
-        color: '#1e293b' 
+        color: '#ffffff'
       }}>
         Analyse de Contrat
       </h1>
       <p style={{ 
-        color: '#64748b', 
+        color: '#b0b0b0',
         marginBottom: 'clamp(1.5rem, 4vw, 2rem)', 
         fontSize: 'clamp(0.8rem, 2vw, 0.875rem)',
         wordBreak: 'break-word'
       }}>
-        Document: {documentId}
+        Document: {documentName}
       </p>
+
+      <BackendNotice />
 
       {error && (
         <div style={{
@@ -68,7 +81,7 @@ export default function AnalysisPage() {
             fontSize: 'clamp(0.875rem, 2.5vw, 1rem)',
             padding: '0 1rem'
           }}>
-            Lancer l'analyse structurée du contrat via le LLM local
+            Lancer l'analyse structurée du contrat{info?.llm.configured && ` avec ${info.llm.model}`}
           </p>
           <button
             onClick={runAnalysis}
@@ -85,7 +98,7 @@ export default function AnalysisPage() {
               opacity: analyzing ? 0.7 : 1
             }}
           >
-            {analyzing ? 'Analyse en cours… (peut prendre ~30s)' : 'Analyser le contrat'}
+            {analyzing ? 'Analyse en cours…' : 'Analyser le contrat'}
           </button>
         </div>
       ) : (
@@ -108,6 +121,12 @@ export default function AnalysisPage() {
             </div>
           )}
 
+          {analysis.truncated && (
+            <div style={{ background: '#fffbeb', borderRadius: '0.5rem', padding: '1rem', color: '#92400e' }}>
+              Ce contrat est très long : seul le début a été analysé.
+            </div>
+          )}
+
           <AnalysisSection title="Résumé" icon={<FileText size={22} />} color="#3b82f6">
             <p style={{ color: '#475569', lineHeight: 1.7, margin: 0 }}>{analysis.summary}</p>
           </AnalysisSection>
@@ -122,12 +141,26 @@ export default function AnalysisPage() {
             </AnalysisSection>
           </div>
 
+          {analysis.needs?.length > 0 && (
+            <AnalysisSection title="Besoins" icon={<ClipboardList size={22} />} color="#0ea5e9">
+              <ul style={{ margin: 0, paddingLeft: '1.25rem', color: '#475569', lineHeight: 1.8 }}>
+                {analysis.needs.map((need, i) => (
+                  <li key={i}>
+                    {need.category && <strong>{need.category} — </strong>}{need.description}
+                    {need.mandatory && <span style={{ color: '#dc2626' }}> (obligatoire)</span>}
+                  </li>
+                ))}
+              </ul>
+            </AnalysisSection>
+          )}
+
           {analysis.deliverables?.length > 0 && (
             <AnalysisSection title="Livrables" icon={<List size={22} />} color="#8b5cf6">
               <ul style={{ margin: 0, paddingLeft: '1.25rem', color: '#475569', lineHeight: 1.8 }}>
                 {analysis.deliverables.map((d, i) => (
                   <li key={i}>
                     <strong>{d.name}</strong>{d.description ? ` — ${d.description}` : ''}
+                    {d.quantity && <span> · Quantité: {d.quantity}</span>}
                     {d.deadline && <span style={{ color: '#f59e0b' }}> (Échéance: {d.deadline})</span>}
                   </li>
                 ))}
@@ -147,7 +180,7 @@ export default function AnalysisPage() {
                       <span style={{
                         background: severityColor(r.severity), color: 'white',
                         borderRadius: '999px', padding: '0.1rem 0.6rem', fontSize: '0.75rem', fontWeight: 600
-                      }}>{r.severity}</span>
+                      }}>{SEVERITY_LABELS[r.severity] || r.severity}</span>
                       <span style={{ fontWeight: 600, color: '#1e293b' }}>{r.type}</span>
                       {r.financial_impact && (
                         <span style={{ marginLeft: 'auto', color: '#dc2626', fontWeight: 600 }}>
@@ -159,6 +192,19 @@ export default function AnalysisPage() {
                   </div>
                 ))}
               </div>
+            </AnalysisSection>
+          )}
+
+          {analysis.mandatory_requirements?.length > 0 && (
+            <AnalysisSection title="Documents obligatoires" icon={<FileCheck size={22} />} color="#10b981">
+              <ul style={{ margin: 0, paddingLeft: '1.25rem', color: '#475569', lineHeight: 1.8 }}>
+                {analysis.mandatory_requirements.map((item, i) => (
+                  <li key={i}>
+                    <strong>{item.name}</strong>{item.purpose ? ` — ${item.purpose}` : ''}
+                    {item.deadline && <span style={{ color: '#f59e0b' }}> (Échéance: {item.deadline})</span>}
+                  </li>
+                ))}
+              </ul>
             </AnalysisSection>
           )}
 
@@ -222,6 +268,8 @@ function scoreColor(score) {
   if (score >= 0.5) return '#f59e0b'
   return '#ef4444'
 }
+
+const SEVERITY_LABELS = { high: 'Élevé', medium: 'Moyen', low: 'Faible' }
 
 function severityColor(severity) {
   if (severity === 'high') return '#ef4444'
