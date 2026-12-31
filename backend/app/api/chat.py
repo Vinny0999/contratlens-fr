@@ -1,127 +1,87 @@
-from fastapi import APIRouter, HTTPException
-from app.models.chat import ChatRequest, ChatResponse, FeedbackRequest, Citation
-from app.services.llm_service import LLMService
-from app.services.embed_service import EmbeddingService
-from app.services.retrieval_service import RetrievalService
-from loguru import logger
 import uuid
+from typing import Optional
+
+from fastapi import APIRouter, HTTPException
+from loguru import logger
+
+from app.api.documents import get_document_or_404
+from app.core.config import settings
+from app.models.chat import ChatRequest, ChatResponse, FeedbackRequest
+from app.models.chunk import Citation
+from app.models.document import DocumentStatus
+from app.services.embed_service import embedder
+from app.services.llm_service import llm
+from app.services.retrieval_service import retrieval
+from app.services.store import store
 
 router = APIRouter()
-llm_service = LLMService()
-embed_service = EmbeddingService()
-retrieval_service = RetrievalService()
+
+EXCERPT_LENGTH = 200
 
 
-@router.post("/{document_id}", response_model=ChatResponse)
-async def chat_with_document(document_id: str, request: ChatRequest):
-    """Ask questions about a specific document."""
-    
-    try:
-        # Generate query embedding
-        query_embedding = embed_service.embed_text(request.question)
-        
-        # Retrieve relevant chunks
-        chunks_with_scores = retrieval_service.retrieve(
-            query_embedding=query_embedding,
-            document_id=document_id
-        )
-        
-        if not chunks_with_scores:
-            return ChatResponse(
-                answer="Je ne trouve pas d'information pertinente pour répondre à cette question dans le contrat.",
-                citations=[],
-                confidence=0.0,
-                answer_id=str(uuid.uuid4())
-            )
-        
-        # Generate answer
-        result = llm_service.generate_answer(
-            question=request.question,
-            context_chunks=chunks_with_scores,
-            conversation_history=[msg.dict() for msg in request.conversation_history]
-        )
-        
-        # Build citations
-        citations = [
-            Citation(
-                document_id=chunk.chunk.document_id,
-                document_name=document_id,
-                page_number=chunk.chunk.page_number,
-                section_title=chunk.chunk.section_title,
-                excerpt=chunk.chunk.chunk_text[:200] + "...",
-                relevance_score=chunk.score
-            )
-            for chunk in chunks_with_scores
-        ]
-        
-        return ChatResponse(
-            answer=result["answer"],
-            citations=citations,
-            confidence=sum(c.score for c in chunks_with_scores) / len(chunks_with_scores),
-            answer_id=str(uuid.uuid4())
-        )
-        
-    except Exception as e:
-        logger.error(f"Error in chat: {str(e)}")
-        raise HTTPException(status_code=500, detail="Error generating answer")
-
-
-
+# /kb and /feedback must stay before /{document_id}, which would match them too
 @router.post("/kb", response_model=ChatResponse)
-async def chat_with_knowledge_base(request: ChatRequest):
-    """Ask questions across all documents in the knowledge base."""
-    
-    try:
-        # Generate query embedding
-        query_embedding = embed_service.embed_text(request.question)
-        
-        # Retrieve from all documents
-        chunks_with_scores = retrieval_service.retrieve(
-            query_embedding=query_embedding,
-            document_id=None  # Search all documents
-        )
-        
-        if not chunks_with_scores:
-            return ChatResponse(
-                answer="Je ne trouve pas d'information pertinente dans la base de connaissances.",
-                citations=[],
-                confidence=0.0,
-                answer_id=str(uuid.uuid4())
-            )
-        
-        # Generate answer
-        result = llm_service.generate_answer(
-            question=request.question,
-            context_chunks=chunks_with_scores
-        )
-        
-        # Build citations
-        citations = [
-            Citation(
-                document_id=chunk.chunk.document_id,
-                document_name=chunk.chunk.document_id,
-                page_number=chunk.chunk.page_number,
-                section_title=chunk.chunk.section_title,
-                excerpt=chunk.chunk.chunk_text[:200] + "...",
-                relevance_score=chunk.score
-            )
-            for chunk in chunks_with_scores
-        ]
-        
-        return ChatResponse(
-            answer=result["answer"],
-            citations=citations,
-            confidence=sum(c.score for c in chunks_with_scores) / len(chunks_with_scores),
-            answer_id=str(uuid.uuid4())
-        )
-        
-    except Exception as e:
-        logger.error(f"Error in KB chat: {str(e)}")
-        raise HTTPException(status_code=500, detail="Error generating answer")
+def chat_with_knowledge_base(request: ChatRequest):
+    """Ask questions across all indexed documents."""
+    return _answer(request)
 
 
 @router.post("/feedback")
-async def submit_feedback(feedback: FeedbackRequest):
+def submit_feedback(feedback: FeedbackRequest):
     """Submit feedback on an answer."""
     logger.info(f"Feedback received for answer {feedback.answer_id}: {feedback.rating}")
     return {"status": "feedback_received", "answer_id": feedback.answer_id}
+
+
+@router.post("/{document_id}", response_model=ChatResponse)
+def chat_with_document(document_id: str, request: ChatRequest):
+    """Ask questions about a specific document."""
+    document = get_document_or_404(document_id)
+    if document.status != DocumentStatus.INDEXED:
+        raise HTTPException(status_code=409, detail="Ce document doit d'abord être indexé")
+    return _answer(request, document_id)
+
+
+def _answer(request: ChatRequest, document_id: Optional[str] = None) -> ChatResponse:
+    passages = retrieval.retrieve(embedder.embed_query(request.question), document_id)
+    if not passages:
+        return ChatResponse(
+            answer="Je ne trouve pas d'information pertinente pour répondre à cette question.",
+            citations=[],
+            confidence=0.0,
+            answer_id=str(uuid.uuid4()),
+        )
+
+    for passage in passages:
+        document = store.get_document(passage.chunk.document_id)
+        passage.chunk.document_name = document.filename if document else None
+
+    history = request.conversation_history
+    history = history[max(0, len(history) - settings.CHAT_HISTORY_MESSAGES):]
+    # Conversations sent to an LLM have to start with a message from the user
+    while history and history[0].role != "user":
+        history = history[1:]
+
+    answer = llm.generate_answer(
+        request.question, passages, [message.model_dump() for message in history]
+    )
+    return ChatResponse(
+        answer=answer,
+        citations=[
+            Citation(
+                document_id=passage.chunk.document_id,
+                document_name=passage.chunk.document_name or passage.chunk.document_id,
+                page_number=passage.chunk.page_number,
+                section_title=passage.chunk.section_title,
+                excerpt=_excerpt(passage.chunk.chunk_text),
+                relevance_score=passage.score,
+            )
+            for passage in passages
+        ],
+        confidence=sum(passage.score for passage in passages) / len(passages),
+        answer_id=str(uuid.uuid4()),
+    )
+
+
+def _excerpt(text: str) -> str:
+    return text if len(text) <= EXCERPT_LENGTH else text[:EXCERPT_LENGTH].rstrip() + "…"

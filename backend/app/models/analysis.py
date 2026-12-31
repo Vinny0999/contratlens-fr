@@ -1,32 +1,45 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
-class ContractNeed(BaseModel):
-    category: str
+class ExtractedItem(BaseModel):
+    # The LLM may return a number where a text is expected, e.g. a quantity
+    model_config = ConfigDict(coerce_numbers_to_str=True)
+
+
+class ContractNeed(ExtractedItem):
+    category: str = ""
     description: str
     mandatory: bool = False
 
+    @field_validator("mandatory", mode="before")
+    @classmethod
+    def _read_yes(cls, value):
+        """Some models write "oui" instead of true."""
+        if isinstance(value, str):
+            return value.strip().lower() in ("oui", "true", "yes", "obligatoire")
+        return value
 
-class Deliverable(BaseModel):
+
+class Deliverable(ExtractedItem):
     name: str
-    description: str
+    description: str = ""
     deadline: Optional[str] = None
     quantity: Optional[str] = None
 
 
-class RiskClause(BaseModel):
-    type: str  # "penalty", "liability", "insurance", "termination"
-    description: str
-    severity: str  # "high", "medium", "low"
+class RiskClause(ExtractedItem):
+    type: str
+    description: str = ""
+    severity: str = "medium"  # "high", "medium", "low"
     financial_impact: Optional[str] = None
 
 
-class MandatoryDocument(BaseModel):
+class MandatoryDocument(ExtractedItem):
     name: str
     deadline: Optional[str] = None
-    purpose: str
+    purpose: str = ""
 
 
 class AnalysisResult(BaseModel):
@@ -40,12 +53,8 @@ class AnalysisResult(BaseModel):
     mandatory_requirements: List[MandatoryDocument] = Field(default_factory=list)
     missing_information: List[str] = Field(default_factory=list)
     qualification_score: Optional[float] = None
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-
-
-class AnalysisRequest(BaseModel):
-    document_id: str
-    analysis_types: List[str] = ["summary", "needs", "deliverables", "risks"]
+    truncated: bool = False  # The contract was too long to be analyzed entirely
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 class AnalysisResponse(BaseModel):

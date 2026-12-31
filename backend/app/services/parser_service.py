@@ -1,105 +1,97 @@
-import fitz  # PyMuPDF
-from docx import Document as DocxDocument
 from pathlib import Path
-from typing import Dict, List
+from typing import Collection, Dict, List
+
+import pymupdf
+from docx import Document as DocxDocument
+from docx.table import Table
 from loguru import logger
+
+from app.core.errors import DocumentError
+
+# Deeper levels would cut the articles into passages too short to answer from
+HEADING_STYLES = ("Heading 1", "Heading 2")
 
 
 class ParserService:
-    """Service for extracting text from PDF and DOCX documents."""
-    
+    """Extracts text from PDF and DOCX documents.
+
+    Both parsers return {"pages": [{"page_number", "text"}], "text", "num_pages", "headings"}.
+    DOCX files do not store page breaks, so they come back as one page without a number.
+    "headings" has the paragraphs in a Word heading style: Word often numbers them itself,
+    and "Article 5" is then missing from their text.
+    """
+
     @staticmethod
     def parse_pdf(file_path: str) -> Dict:
-        """
-        Extract text from PDF with page and section information.
-        
-        Returns:
-            Dict with 'text', 'pages', 'metadata'
-        """
-        try:
-            doc = fitz.open(file_path)
-            pages = []
-            full_text = []
-            
-            for page_num in range(len(doc)):
-                page = doc[page_num]
-                text = page.get_text()
-                
-                pages.append({
-                    "page_number": page_num + 1,
-                    "text": text
-                })
-                full_text.append(text)
-            
-            metadata = {
-                "num_pages": len(doc),
-                "title": doc.metadata.get("title", ""),
-                "author": doc.metadata.get("author", ""),
-                "subject": doc.metadata.get("subject", ""),
-            }
-            
-            doc.close()
-            
-            return {
-                "text": "\n\n".join(full_text),
-                "pages": pages,
-                "metadata": metadata
-            }
-            
-        except Exception as e:
-            logger.error(f"Error parsing PDF {file_path}: {str(e)}")
-            raise
-    
+        with pymupdf.open(file_path) as doc:
+            if doc.needs_pass:
+                raise DocumentError("Ce PDF est protégé par un mot de passe : retirez-le, puis réessayez.")
+            pages = [
+                {"page_number": number, "text": page.get_text()}
+                for number, page in enumerate(doc, 1)
+            ]
+        return ParserService._result(pages, num_pages=len(pages))
+
     @staticmethod
     def parse_docx(file_path: str) -> Dict:
-        """
-        Extract text from DOCX with paragraph structure.
-        
-        Returns:
-            Dict with 'text', 'paragraphs', 'metadata'
-        """
-        try:
-            doc = DocxDocument(file_path)
-            paragraphs = []
-            full_text = []
-            
-            for i, para in enumerate(doc.paragraphs):
-                if para.text.strip():
-                    paragraphs.append({
-                        "index": i,
-                        "text": para.text,
-                        "style": para.style.name
-                    })
-                    full_text.append(para.text)
-            
-            metadata = {
-                "num_paragraphs": len(paragraphs),
-                "title": doc.core_properties.title or "",
-                "author": doc.core_properties.author or "",
-                "subject": doc.core_properties.subject or "",
-            }
-            
-            return {
-                "text": "\n\n".join(full_text),
-                "paragraphs": paragraphs,
-                "metadata": metadata
-            }
-            
-        except Exception as e:
-            logger.error(f"Error parsing DOCX {file_path}: {str(e)}")
-            raise
-    
+        doc = DocxDocument(file_path)
+        lines: List[str] = []
+        headings = set()
+        # iter_inner_content keeps tables in place among the paragraphs: prices and
+        # deadlines are often in tables
+        for block in doc.iter_inner_content():
+            if isinstance(block, Table):
+                lines.extend(ParserService._table_lines(block))
+            elif block.text.strip():
+                lines.append(block.text.strip())
+                if block.style.name in HEADING_STYLES:
+                    headings.add(" ".join(block.text.split()))
+        return ParserService._result(
+            [{"page_number": None, "text": "\n".join(lines)}], num_pages=None, headings=headings
+        )
+
+    @staticmethod
+    def _table_lines(table: Table) -> List[str]:
+        lines = []
+        for row in table.rows:
+            cells: List[str] = []
+            for cell in row.cells:
+                text = " ".join(cell.text.split())
+                # A merged cell is returned once per column it spans
+                if text and (not cells or cells[-1] != text):
+                    cells.append(text)
+            if cells:
+                lines.append(" | ".join(cells))
+        return lines
+
+    @staticmethod
+    def _result(pages: List[Dict], num_pages, headings: Collection[str] = ()) -> Dict:
+        return {
+            "pages": pages,
+            "text": "\n\n".join(page["text"] for page in pages),
+            "num_pages": num_pages,
+            "headings": headings,
+        }
+
     @staticmethod
     def parse_document(file_path: str) -> Dict:
-        """
-        Auto-detect format and parse document.
-        """
-        path = Path(file_path)
-        extension = path.suffix.lower()
-        
-        if extension == ".pdf":
-            return ParserService.parse_pdf(file_path)
-        elif extension in [".docx", ".doc"]:
-            return ParserService.parse_docx(file_path)
-        else:
-            raise ValueError(f"Unsupported file format: {extension}")
+        """Parse a document according to its extension, or raise a DocumentError."""
+        extension = Path(file_path).suffix.lower()
+        parsers = {".pdf": ParserService.parse_pdf, ".docx": ParserService.parse_docx}
+        if extension not in parsers:
+            raise DocumentError(f"Format de fichier non pris en charge : {extension}")
+
+        try:
+            parsed = parsers[extension](file_path)
+        except DocumentError:
+            raise
+        except Exception as e:
+            logger.exception(f"Cannot read {Path(file_path).name}")
+            raise DocumentError("Ce document est illisible. Il est peut-être endommagé.") from e
+
+        if not parsed["text"].strip():
+            raise DocumentError(
+                "Aucun texte trouvé dans ce document. S'il est scanné, "
+                "passez-le d'abord dans un outil de reconnaissance de texte (OCR)."
+            )
+        return parsed

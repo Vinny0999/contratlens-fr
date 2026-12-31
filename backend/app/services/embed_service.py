@@ -1,36 +1,48 @@
-from sentence_transformers import SentenceTransformer
+import threading
 from typing import List
+
 from loguru import logger
-import numpy as np
+
+from app.core.config import settings
+from app.core.errors import EmbeddingError
 
 
 class EmbeddingService:
-    """Service for generating embeddings using sentence-transformers."""
-    
-    def __init__(self, model_name: str = "sentence-transformers/all-MiniLM-L6-v2"):
+    """Generates embeddings locally with sentence-transformers."""
+
+    def __init__(self, model_name: str):
         self.model_name = model_name
-        self.model = None
-        logger.info(f"Initializing embedding model: {model_name}")
-    
-    def load_model(self):
-        """Lazy load the embedding model."""
-        if self.model is None:
-            self.model = SentenceTransformer(self.model_name)
-            logger.info(f"Embedding model loaded: {self.model_name}")
-    
-    def embed_text(self, text: str) -> List[float]:
-        """Generate embedding for a single text."""
-        self.load_model()
-        embedding = self.model.encode(text, convert_to_numpy=True)
-        return embedding.tolist()
-    
-    def embed_batch(self, texts: List[str]) -> List[List[float]]:
-        """Generate embeddings for multiple texts."""
-        self.load_model()
-        embeddings = self.model.encode(texts, convert_to_numpy=True, show_progress_bar=True)
-        return embeddings.tolist()
-    
-    def get_embedding_dimension(self) -> int:
-        """Get the dimension of embeddings."""
-        self.load_model()
-        return self.model.get_sentence_embedding_dimension()
+        # E5 models are trained with these prefixes and need them to work properly
+        is_e5 = "e5-" in model_name.lower()
+        self._query_prefix = "query: " if is_e5 else ""
+        self._passage_prefix = "passage: " if is_e5 else ""
+        self._model = None
+        self._lock = threading.Lock()
+
+    def _load_model(self):
+        """Load the model on first use: it is slow, and downloaded the first time."""
+        with self._lock:
+            if self._model is None:
+                from sentence_transformers import SentenceTransformer
+
+                logger.info(f"Loading embedding model: {self.model_name}")
+                try:
+                    self._model = SentenceTransformer(self.model_name)
+                except Exception as e:
+                    logger.error(f"Cannot load the embedding model: {e}")
+                    raise EmbeddingError(
+                        "Le modèle de recherche n'a pas pu être chargé. La première fois, le "
+                        "backend a besoin d'un accès à Internet pour le télécharger."
+                    ) from e
+        return self._model
+
+    def embed_query(self, text: str) -> List[float]:
+        return self._load_model().encode(self._query_prefix + text).tolist()
+
+    def embed_passages(self, texts: List[str]) -> List[List[float]]:
+        passages = [self._passage_prefix + text for text in texts]
+        return self._load_model().encode(passages, show_progress_bar=False).tolist()
+
+
+# Shared, so that the model is only loaded once
+embedder = EmbeddingService(settings.EMBEDDING_MODEL)

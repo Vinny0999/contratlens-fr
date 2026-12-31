@@ -1,77 +1,57 @@
-from fastapi import APIRouter, UploadFile, File, HTTPException
-from pathlib import Path
 import uuid
-import shutil
+from pathlib import Path
+
+from fastapi import APIRouter, File, HTTPException, UploadFile
 from loguru import logger
+
 from app.core.config import settings
-from app.models.document import Document, DocumentCreate, DocumentResponse, DocumentType
-from app.services.store import documents_db
+from app.models.document import DocumentResponse
+from app.services.files import document_path
+from app.services.store import store
 
 router = APIRouter()
 
+READ_SIZE = 1024 * 1024
+
 
 @router.post("/upload", response_model=DocumentResponse)
-async def upload_document(file: UploadFile = File(...)):
+def upload_document(file: UploadFile = File(...)):
     """Upload a contract document (PDF or DOCX)."""
-    
-    # Validate file extension
-    file_ext = Path(file.filename).suffix.lower().lstrip('.')
-    if file_ext not in settings.ALLOWED_EXTENSIONS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"File type not allowed. Supported: {settings.ALLOWED_EXTENSIONS}"
-        )
-    
-    # Generate unique document ID
-    doc_id = str(uuid.uuid4())
-    
-    # Create upload directory
-    upload_dir = Path(settings.UPLOAD_DIR)
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    
-    # Save file
-    file_path = upload_dir / f"{doc_id}.{file_ext}"
-    
+    filename = Path(file.filename or "").name
+    extension = Path(filename).suffix.lower().lstrip(".")
+    if extension not in settings.ALLOWED_EXTENSIONS:
+        allowed = ", ".join(ext.upper() for ext in settings.ALLOWED_EXTENSIONS)
+        raise HTTPException(status_code=400, detail=f"Format non pris en charge. Formats acceptés : {allowed}")
+
+    document = DocumentResponse(id=str(uuid.uuid4()), filename=filename)
+    path = document_path(document)
     try:
-        with file_path.open("wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-        
-        file_size = file_path.stat().st_size
-        
-        # Validate file size
-        if file_size > settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024:
-            file_path.unlink()
-            raise HTTPException(
-                status_code=400,
-                detail=f"File too large. Max size: {settings.MAX_UPLOAD_SIZE_MB}MB"
-            )
-        
-        # Create document record and store it
-        document = Document(
-            id=doc_id,
-            filename=file.filename,
-            doc_type=DocumentType.CONTRACT,
-            file_path=str(file_path),
-            file_size=file_size
-        )
-        
-        documents_db[doc_id] = DocumentResponse(
-            id=document.id,
-            filename=document.filename,
-            doc_type=document.doc_type.value,
-            status=document.status.value,
-            upload_date=document.upload_date,
-            num_pages=None
-        )
-        
-        logger.info(f"Uploaded document: {file.filename} (ID: {doc_id})")
-        
-        return documents_db[doc_id]
-        
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _save(file, path)
+        store.save_document(document)
     except HTTPException:
+        path.unlink(missing_ok=True)
         raise
     except Exception as e:
-        logger.error(f"Error uploading document: {str(e)}")
-        if file_path.exists():
-            file_path.unlink()
-        raise HTTPException(status_code=500, detail="Error uploading document")
+        path.unlink(missing_ok=True)
+        logger.exception("Error uploading document")
+        raise HTTPException(status_code=500, detail="Erreur lors de l'enregistrement du document") from e
+
+    logger.info(f"Uploaded document {document.id}")
+    return document
+
+
+def _save(file: UploadFile, path: Path) -> None:
+    max_size = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+    size = 0
+    with path.open("wb") as output:
+        while data := file.file.read(READ_SIZE):
+            size += len(data)
+            if size > max_size:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"Fichier trop volumineux. Taille maximale : {settings.MAX_UPLOAD_SIZE_MB} Mo",
+                )
+            output.write(data)
+    if size == 0:
+        raise HTTPException(status_code=400, detail="Le fichier est vide")

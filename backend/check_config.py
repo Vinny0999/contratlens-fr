@@ -1,182 +1,73 @@
 #!/usr/bin/env python3
-"""
-Configuration checker for ContratLens Backend
-Validates that the chosen LLM provider is properly configured
-"""
+"""Check that the backend is ready to start: packages, settings, LLM provider."""
 
+import importlib.util
 import sys
 from pathlib import Path
 
-# Add parent directory to path
 sys.path.insert(0, str(Path(__file__).parent))
 
-def check_config():
-    """Check backend configuration."""
-    print("=" * 60)
-    print("  ContratLens Backend Configuration Check")
-    print("=" * 60)
-    print()
-    
+PACKAGES = {
+    "fastapi": "fastapi",
+    "uvicorn": "uvicorn",
+    "multipart": "python-multipart",
+    "pydantic_settings": "pydantic-settings",
+    "loguru": "loguru",
+    "httpx": "httpx",
+    "sentence_transformers": "sentence-transformers",
+    "chromadb": "chromadb",
+    "pymupdf": "PyMuPDF",
+    "docx": "python-docx",
+}
+LLM_PACKAGES = {
+    "google": ("google.genai", "google-genai"),
+    "openai": ("openai", "openai"),
+    "anthropic": ("anthropic", "anthropic"),
+    "ollama": ("ollama", "ollama"),
+}
+
+
+def is_installed(module: str) -> bool:
+    try:
+        return importlib.util.find_spec(module) is not None
+    except ModuleNotFoundError:
+        return False
+
+
+def check_config() -> bool:
+    missing = [package for module, package in PACKAGES.items() if not is_installed(module)]
+    if missing:
+        print(f"❌ Missing packages: {', '.join(missing)}")
+        print("   Run: pip install -r requirements.txt")
+        return False
+    print("✅ Packages installed")
+
     try:
         from app.core.config import settings
-        print("✅ Configuration loaded successfully")
-        print()
+        from app.services.llm_service import llm
     except Exception as e:
-        print(f"❌ Failed to load configuration: {e}")
+        print(f"❌ Invalid settings: {e}")
         return False
-    
-    # Check LLM Provider
-    provider = settings.LLM_PROVIDER
-    print(f"📝 LLM Provider: {provider}")
-    print()
-    
-    issues = []
-    
-    # Validate provider configuration
-    if provider == "google":
-        if not settings.GOOGLE_API_KEY or settings.GOOGLE_API_KEY == "your-google-api-key-here":
-            issues.append("❌ Google AI selected but GOOGLE_API_KEY not configured")
-            print("   Set GOOGLE_API_KEY in backend/.env")
-        else:
-            print("✅ Google AI API key is configured")
-        
-        try:
-            import google.generativeai
-            print("✅ google-generativeai library installed")
-        except ImportError:
-            issues.append("❌ google-generativeai not installed")
-            print("   Run: pip install google-generativeai")
-    
-    elif provider == "openai":
-        if not settings.OPENAI_API_KEY:
-            issues.append("❌ OpenAI selected but OPENAI_API_KEY not configured")
-            print("   Set OPENAI_API_KEY in backend/.env")
-        else:
-            print("✅ OpenAI API key is configured")
-        
-        try:
-            import openai
-            print("✅ openai library installed")
-        except ImportError:
-            issues.append("❌ openai not installed")
-            print("   Run: pip install openai")
-    
-    elif provider == "anthropic":
-        if not settings.ANTHROPIC_API_KEY:
-            issues.append("❌ Anthropic selected but ANTHROPIC_API_KEY not configured")
-            print("   Set ANTHROPIC_API_KEY in backend/.env")
-        else:
-            print("✅ Anthropic API key is configured")
-        
-        try:
-            import anthropic
-            print("✅ anthropic library installed")
-        except ImportError:
-            issues.append("❌ anthropic not installed")
-            print("   Run: pip install anthropic")
-    
-    elif provider == "ollama":
-        print(f"   Ollama URL: {settings.OLLAMA_BASE_URL}")
-        print(f"   Ollama Model: {settings.OLLAMA_MODEL}")
-        
-        try:
-            import ollama
-            print("✅ ollama library installed")
-        except ImportError:
-            issues.append("❌ ollama not installed")
-            print("   Run: pip install ollama")
-        
-        # Check if Ollama is running
-        try:
-            import requests
-            response = requests.get(f"{settings.OLLAMA_BASE_URL}/api/tags", timeout=2)
-            if response.status_code == 200:
-                print("✅ Ollama service is running")
-                models = response.json().get('models', [])
-                if models:
-                    print(f"   Available models: {', '.join([m['name'] for m in models])}")
-                    model_names = [m['name'] for m in models]
-                    if settings.OLLAMA_MODEL not in model_names:
-                        issues.append(f"⚠️  Model '{settings.OLLAMA_MODEL}' not found")
-                        print(f"   Run: ollama pull {settings.OLLAMA_MODEL}")
-                    else:
-                        print(f"✅ Model '{settings.OLLAMA_MODEL}' is available")
-                else:
-                    issues.append("⚠️  No models downloaded")
-                    print(f"   Run: ollama pull {settings.OLLAMA_MODEL}")
-            else:
-                issues.append("❌ Ollama service returned error")
-        except Exception as e:
-            issues.append(f"❌ Cannot connect to Ollama: {e}")
-            print("   Make sure Ollama is running: ollama serve")
-    
-    else:
-        issues.append(f"❌ Unknown LLM provider: {provider}")
-    
-    print()
-    
-    # Check embedding model
-    print(f"📝 Embedding Model: {settings.EMBEDDING_MODEL}")
-    try:
-        import sentence_transformers
-        print("✅ sentence-transformers installed")
-    except ImportError:
-        issues.append("❌ sentence-transformers not installed")
-        print("   Run: pip install sentence-transformers")
-    
-    print()
-    
-    # Check vector database
-    print(f"📝 Vector Database: {settings.CHROMA_PERSIST_DIRECTORY}")
-    try:
-        import chromadb
-        print("✅ chromadb installed")
-        
-        db_path = Path(settings.CHROMA_PERSIST_DIRECTORY)
-        if db_path.exists():
-            print(f"✅ Database directory exists: {db_path.absolute()}")
-        else:
-            print(f"ℹ️  Database directory will be created on first use")
-    except ImportError:
-        issues.append("❌ chromadb not installed")
-        print("   Run: pip install chromadb")
-    
-    print()
-    
-    # Check document processing libraries
-    print("📝 Document Processing:")
-    try:
-        import fitz
-        print("✅ PyMuPDF (PDF support) installed")
-    except ImportError:
-        issues.append("❌ PyMuPDF not installed")
-        print("   Run: pip install PyMuPDF")
-    
-    try:
-        import docx
-        print("✅ python-docx (DOCX support) installed")
-    except ImportError:
-        issues.append("❌ python-docx not installed")
-        print("   Run: pip install python-docx")
-    
-    print()
-    print("=" * 60)
-    
-    if issues:
-        print("❌ Configuration Issues Found:")
-        for issue in issues:
-            print(f"   {issue}")
-        print()
-        print("Please fix the issues above before starting the backend.")
+    print("✅ Settings loaded")
+    print(f"   Embedding model: {settings.EMBEDDING_MODEL}")
+    print(f"   Data: {settings.UPLOAD_DIR}")
+    print(f"   Allowed frontends: {', '.join(settings.CORS_ORIGINS)}")
+
+    module, package = LLM_PACKAGES.get(llm.provider, (None, None))
+    if module and not is_installed(module):
+        print(f"❌ Missing package: {package}. Run: pip install -r requirements.txt")
         return False
-    else:
-        print("✅ All checks passed! Backend is ready to start.")
-        print()
-        print("Start backend with:")
-        print("   cd backend")
-        print("   uvicorn app.main:app --reload")
-        return True
+
+    error = llm.configuration_error()
+    if error:
+        print(f"❌ LLM: {error}")
+        print("   Settings go in backend/.env (see backend/.env.example).")
+        print("   Without an LLM, upload and indexing work, but not chat and analysis.")
+        return False
+    print(f"✅ LLM: {llm.provider} ({llm.model})")
+    print("\nReady. Start the backend with: uvicorn app.main:app --reload")
+    return True
+
 
 if __name__ == "__main__":
-    success = check_config()
-    sys.exit(0 if success else 1)
+    sys.exit(0 if check_config() else 1)

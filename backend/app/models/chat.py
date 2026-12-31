@@ -1,30 +1,16 @@
-from datetime import datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
 from pydantic import BaseModel, Field
 from app.models.chunk import Citation
 
 
 class ChatMessage(BaseModel):
-    role: str  # "user" or "assistant"
+    role: Literal["user", "assistant"]
     content: str
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
 
 
 class ChatRequest(BaseModel):
-    question: str
-    document_id: Optional[str] = None  # None means search all documents
+    question: str = Field(min_length=1, max_length=4000)
     conversation_history: List[ChatMessage] = Field(default_factory=list)
-
-
-class ChatAnswer(BaseModel):
-    id: str
-    question: str
-    answer: str
-    citations: List[Citation]
-    confidence: float
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    model_used: str
-    tokens_used: Optional[int] = None
 
 
 class ChatResponse(BaseModel):
@@ -36,6 +22,6 @@ class ChatResponse(BaseModel):
 
 class FeedbackRequest(BaseModel):
     answer_id: str
-    rating: int  # 1-5
+    rating: int = Field(ge=1, le=5)
     comment: Optional[str] = None
     is_helpful: bool
